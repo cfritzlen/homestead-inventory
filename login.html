@@ -77,8 +77,19 @@
     });
   });
 
+  // Scanned a "Sign in another device" QR code: trade its one-time code for a session
+  const qrCode = new URLSearchParams(location.hash.slice(1)).get('qr');
+  if (qrCode) history.replaceState(null, '', location.pathname);
+
   // If already signed in, bounce to the intended page
   (async () => {
+    if (qrCode) {
+      const box = document.getElementById('out');
+      box.innerHTML = '<div class="msg ok">Signing you in…</div>';
+      let r = await Auth.client.auth.verifyOtp({ token_hash: qrCode, type: 'email' });
+      if (r.error) r = await Auth.client.auth.verifyOtp({ token_hash: qrCode, type: 'magiclink' });
+      if (r.error) box.innerHTML = '<div class="msg err">That code has already been used or has expired. Make a new one on the other device and scan again.</div>';
+    }
     const s = await Auth.client.auth.getSession();
     if (s.data.session) {
       const next = new URLSearchParams(location.search).get('next') || 'index.html';

@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- AUTH_GATE -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/auth.js"></script>
+<script>Auth.requireAuth();</script>
+<script src="assets/qrcode.js"></script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="referrer" content="no-referrer">
+    <title>Sign in another device</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📱</text></svg>">
+    <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@300;400;600&family=Karla:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Karla', sans-serif; background: #4a4d47; min-height: 100vh; color: #ece8dd; }
+        .main-content { padding: 28px 16px; max-width: 460px; margin: 0 auto; text-align: center; }
+        .back { display: block; text-align: left; color: #c4b5a4; text-decoration: none; font-size: 0.95rem; }
+        h1 { font-family: 'Crimson Pro', serif; font-size: 2.1rem; font-weight: 300; margin: 12px 0 8px; }
+        p { color: #c4b5a4; line-height: 1.45; margin-bottom: 14px; }
+        #qr { background: #fff; border-radius: 16px; padding: 14px; margin: 6px auto 14px; width: min(100%, 340px); min-height: 120px; display: flex; align-items: center; justify-content: center; color: #4a4d47; }
+        #qr svg { width: 100%; height: auto; display: block; }
+        button { font: inherit; font-weight: 700; padding: 12px 22px; border-radius: 12px; border: none; background: #7a9061; color: #fff; cursor: pointer; }
+        .warn { font-size: 0.85rem; margin-top: 16px; }
+    </style>
+</head>
+<body>
+    <div class="main-content">
+        <a class="back" href="index.html">← Hub</a>
+        <h1>Sign in another device</h1>
+        <p>Point the other device's camera at this code and tap the link that pops up.</p>
+        <div id="qr">Making a code…</div>
+        <button id="again" type="button">Make a new code</button>
+        <p class="warn">Each code works once. Anyone who scans it gets into your account, so only show it to your own devices.</p>
+    </div>
+    <script>
+    var box = document.getElementById('qr');
+    async function makeCode() {
+        box.textContent = 'Making a code…';
+        try {
+            await Auth.ready;
+            var r = await Auth.client.functions.invoke('device-login', { body: {} });
+            if (r.error || !r.data || !r.data.code) throw new Error((r.data && r.data.error) || (r.error && r.error.message) || 'no code');
+            // The code rides after the # so it never reaches a server log.
+            var url = new URL('login.html', location.href).href + '#qr=' + encodeURIComponent(r.data.code);
+            var q = qrcode(0, 'M'); q.addData(url); q.make();
+            box.innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+        } catch (e) {
+            box.textContent = 'Could not make a code. ' + (e.message || '');
+        }
+    }
+    document.getElementById('again').addEventListener('click', makeCode);
+    makeCode();
+    </script>
+</body>
+</html>
