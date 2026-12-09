@@ -71,10 +71,18 @@
   .tabs { display: flex; gap: 3px; margin-bottom: 16px; background: #EDE0FF; border-radius: 14px; padding: 4px; }
   .tab { flex: 1; padding: 10px 0; border: none; background: none; font-size: 13px; font-weight: 600; cursor: pointer; font-family: 'Fredoka', sans-serif; border-radius: 11px; color: #9B7DB8; transition: all 0.25s; }
   .tab.active { color: #FFF; background: linear-gradient(135deg, #9B59B6, #8E44AD); box-shadow: 0 2px 8px rgba(142,68,173,0.3); }
-  .game-link { display: flex; align-items: center; gap: 16px; text-decoration: none; color: #5B4A6E; }
-  .game-emoji { font-size: 54px; line-height: 1; }
-  .game-name { display: block; font-size: 22px; font-weight: 700; color: #7D3C98; }
-  .game-sub { display: block; font-size: 14px; color: #A88BC3; }
+  /* Kids Hub home + games menu: sky blue, for both kids (medicine keeps its own look) */
+  body.kh { background: linear-gradient(180deg, #DDF1FB 0%, #EEF9F1 55%, #FFF8DC 100%); background-attachment: fixed; }
+  .kh-back { display: inline-block; margin-top: 20px; padding: 6px 12px; border-radius: 8px; border: 1.5px solid #B9DDEE; background: rgba(255,255,255,0.75); color: #2B7A9B; font-size: 12px; font-weight: 600; text-decoration: none; }
+  .kh-title { text-align: center; font-size: 30px; font-weight: 700; color: #22607A; margin: 10px 0 20px; }
+  .kh-tile { display: flex; align-items: center; gap: 18px; padding: 22px 20px; margin-bottom: 14px; border-radius: 20px; background: #fff; border: 2px solid #CFE8F3; border-left-width: 10px; box-shadow: 0 3px 12px rgba(34,96,122,0.10); text-decoration: none; animation: slideUp 0.4s ease-out; }
+  .kh-tile:active { transform: scale(0.98); }
+  .kh-med { border-left-color: #3BA7D0; } .kh-chart { border-left-color: #5CBF6A; } .kh-games { border-left-color: #F5B731; }
+  .kh-uni { border-left-color: #3BA7D0; } .kh-words { border-left-color: #5CBF6A; }
+  .kh-emoji { font-size: 52px; line-height: 1; }
+  .kh-name { display: block; font-size: 24px; font-weight: 700; color: #22607A; }
+  .kh-sub { display: block; font-size: 14px; color: #5E8797; }
+  .kh-note { text-align: center; font-size: 12px; color: #5E8797; }
   .card { background: rgba(255,255,255,0.85); backdrop-filter: blur(10px); border-radius: 18px; padding: 20px; margin-bottom: 14px; border: 1.5px solid #E8D5F5; box-shadow: 0 2px 12px rgba(142,68,173,0.08); animation: slideUp 0.4s ease-out; }
   .sec-title { font-size: 14px; font-weight: 700; color: #7D3C98; letter-spacing: 0.5px; margin-bottom: 14px; }
   .label { display: block; font-size: 11px; font-weight: 700; color: #A88BC3; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 5px; }
@@ -157,13 +165,33 @@
   }
 </style>
 </head>
-<body>
+<body class="kh">
 
+<!-- ═══ KIDS HUB HOME ═══ -->
+<div id="view-home" class="hidden">
+  <a class="kh-back" href="index.html">← Hub</a>
+  <h1 class="kh-title">Kids Hub</h1>
+  <a class="kh-tile kh-med" href="#meds"><span class="kh-emoji">&#128138;</span><span><span class="kh-name">Medicine</span><span class="kh-sub">Meds, vitals &amp; notes</span></span></a>
+  <a class="kh-tile kh-chart" href="color-chart.html"><span class="kh-emoji">&#128678;</span><span><span class="kh-name">Color Chart</span><span class="kh-sub">Today's color &amp; chores</span></span></a>
+  <a class="kh-tile kh-games" href="#games"><span class="kh-emoji">&#127918;</span><span><span class="kh-name">Games</span><span class="kh-sub">Play &amp; learn</span></span></a>
+</div>
+
+<!-- ═══ GAMES ═══ -->
+<div id="view-games" class="hidden">
+  <a class="kh-back" href="#">← Kids Hub</a>
+  <h1 class="kh-title">Games</h1>
+  <a class="kh-tile kh-uni" href="games/unicorn/"><span class="kh-emoji">&#129412;</span><span><span class="kh-name">Unicorn Games</span><span class="kh-sub">Feed, dress up, stars &amp; letters</span></span></a>
+  <a class="kh-tile kh-words" href="games/sightwords/"><span class="kh-emoji">&#9917;</span><span><span class="kh-name">Sight Word Quest</span><span class="kh-sub">Zap, mine &amp; spell sight words</span></span></a>
+  <p class="kh-note">Progress saves on every device.</p>
+</div>
+
+<!-- ═══ MEDICINE ═══ -->
+<div id="view-meds" class="hidden">
 <div class="header" style="position:relative;">
-  <a href="index.html" style="position:absolute;left:0;top:20px;padding:6px 12px;border-radius:8px;border:1.5px solid #E0CCF0;background:rgba(255,255,255,0.7);color:#9B59B6;font-size:12px;font-weight:600;text-decoration:none;font-family:'Fredoka',sans-serif;">← Hub</a>
+  <a href="#" style="position:absolute;left:0;top:20px;padding:6px 12px;border-radius:8px;border:1.5px solid #E0CCF0;background:rgba(255,255,255,0.7);color:#9B59B6;font-size:12px;font-weight:600;text-decoration:none;font-family:'Fredoka',sans-serif;">← Kids Hub</a>
   <a href="color-chart.html" style="position:absolute;right:0;top:20px;padding:6px 12px;border-radius:8px;border:1.5px solid #E0CCF0;background:rgba(255,255,255,0.7);color:#9B59B6;font-size:12px;font-weight:600;text-decoration:none;font-family:'Fredoka',sans-serif;">🚦 Color Chart</a>
   <div class="header-unicorn">&#129412;</div>
-  <h1>Kids Hub</h1>
+  <h1>Medicine</h1>
 </div>
 <div id="sync-status" class="sync-status" style="color:#A88BC3">Loading...</div>
 
@@ -171,7 +199,6 @@
   <button class="tab active" onclick="showTab('meds')">&#128138; Meds</button>
   <button class="tab" onclick="showTab('vitals')">&#127777; Vitals</button>
   <button class="tab" onclick="showTab('notes')">&#128221; Notes</button>
-  <button class="tab" onclick="showTab('games')">&#127918; Games</button>
   <button class="tab" onclick="showTab('admin')" style="font-size:15px">&#9881;</button>
 </div>
 
@@ -298,19 +325,6 @@
   </div>
 </div>
 
-<!-- ═══ GAMES TAB ═══ -->
-<div id="tab-games" class="hidden">
-  <a class="card game-link" href="games/unicorn/">
-    <span class="game-emoji">&#129412;</span>
-    <span><span class="game-name">Unicorn Games</span><span class="game-sub">Feed, dress up, stars &amp; letters</span></span>
-  </a>
-  <a class="card game-link" href="games/sightwords/">
-    <span class="game-emoji">&#9917;</span>
-    <span><span class="game-name">Sight Word Quest</span><span class="game-sub">Zap, mine &amp; spell sight words</span></span>
-  </a>
-  <p style="text-align:center;font-size:12px;color:#A88BC3">Progress saves to the family account, on every device.</p>
-</div>
-
 <!-- ═══ ADMIN TAB ═══ -->
 <div id="tab-admin" class="hidden">
   <div class="card">
@@ -396,6 +410,8 @@
 
 <div class="footer">&#129412; Kids Hub &middot; Made with love &#128156;</div>
 
+</div>
+
 <!-- ═══════════════════════ PUFF MODAL ═══════════════════════ -->
 <div id="puff-modal" style="display:none;position:fixed;inset:0;z-index:9990;background:rgba(45,27,78,0.5);align-items:center;justify-content:center;padding:20px">
   <div style="background:#FDF8FF;border-radius:18px;padding:24px;max-width:320px;width:100%;border:2px solid #E8D5F5;box-shadow:0 8px 30px rgba(142,68,173,0.25);text-align:center">
@@ -454,8 +470,8 @@ function localNow() { var n = new Date(); return new Date(n.getTime() - n.getTim
 function setSyncStatus(t, c) { var el = document.getElementById("sync-status"); el.textContent = t; el.style.color = c || "#A88BC3"; }
 
 function showTab(name) {
-  ["meds","vitals","notes","games","admin"].forEach(function(t) { document.getElementById("tab-" + t).classList.toggle("hidden", t !== name); });
-  document.querySelectorAll(".tab").forEach(function(t, i) { t.classList.toggle("active", ["meds","vitals","notes","games","admin"][i] === name); });
+  ["meds","vitals","notes","admin"].forEach(function(t) { document.getElementById("tab-" + t).classList.toggle("hidden", t !== name); });
+  document.querySelectorAll(".tab").forEach(function(t, i) { t.classList.toggle("active", ["meds","vitals","notes","admin"][i] === name); });
   if (name === "meds") { fetchMedLogs().then(function() { refreshMedsTab(); }); }
   if (name === "vitals") { loadVitals(); updateScanStatus(); }
   if (name === "notes") { loadNotes(); }
@@ -963,7 +979,7 @@ async function checkQRLog() {
   var params = new URLSearchParams(window.location.search);
   var daycareId = params.get("daycare");
   if (daycareId) {
-    window.history.replaceState({}, "", window.location.pathname);
+    window.history.replaceState({}, "", window.location.pathname + "#meds");
     var meds = await getMeds(); var med = meds.find(function(m) { return String(m.id) === String(daycareId); });
     if (med) {
       await fetchMedLogs();
@@ -974,7 +990,7 @@ async function checkQRLog() {
     return;
   }
   var medId = params.get("log"); if (!medId) return;
-  window.history.replaceState({}, "", window.location.pathname);
+  window.history.replaceState({}, "", window.location.pathname + "#meds");
   var meds2 = await getMeds(); var med2 = meds2.find(function(m) { return String(m.id) === String(medId); });
   if (!med2) { alert("Med not found!"); return; }
   await fetchMedLogs();
@@ -1045,12 +1061,22 @@ function showThankYou() {
   document.body.appendChild(page);
 }
 
+// Which screen: Kids Hub home, Medicine (#meds, and any scanned med QR code), or Games (#games)
+function showView() {
+  var p = new URLSearchParams(location.search);
+  var v = (p.get("log") || p.get("daycare")) ? "meds" : ({ "#meds": "meds", "#games": "games" })[location.hash] || "home";
+  ["home", "meds", "games"].forEach(function(n) { document.getElementById("view-" + n).classList.toggle("hidden", n !== v); });
+  document.body.classList.toggle("kh", v !== "meds");
+  window.scrollTo(0, 0);
+}
+window.addEventListener("hashchange", showView);
+showView();
+
 // ═══ INIT ═══
 document.getElementById("note-date").value = todayStr();
 document.getElementById("vital-datetime").value = localNow();
 document.getElementById("api-key").value = getApiKey();
 updateApiStatus();
-if (location.hash === "#games") showTab("games");
 setSyncStatus("Syncing...", "#A88BC3");
 (async function() { await Auth.ready; await fetchMedLogs(); await checkQRLog(); await refreshMedsTab(); setSyncStatus("Synced &#129412;", "#9B59B6"); })();
 </script>
