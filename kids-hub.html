@@ -71,6 +71,10 @@
   .tabs { display: flex; gap: 3px; margin-bottom: 16px; background: #EDE0FF; border-radius: 14px; padding: 4px; }
   .tab { flex: 1; padding: 10px 0; border: none; background: none; font-size: 13px; font-weight: 600; cursor: pointer; font-family: 'Fredoka', sans-serif; border-radius: 11px; color: #9B7DB8; transition: all 0.25s; }
   .tab.active { color: #FFF; background: linear-gradient(135deg, #9B59B6, #8E44AD); box-shadow: 0 2px 8px rgba(142,68,173,0.3); }
+  .game-link { display: flex; align-items: center; gap: 16px; text-decoration: none; color: #5B4A6E; }
+  .game-emoji { font-size: 54px; line-height: 1; }
+  .game-name { display: block; font-size: 22px; font-weight: 700; color: #7D3C98; }
+  .game-sub { display: block; font-size: 14px; color: #A88BC3; }
   .card { background: rgba(255,255,255,0.85); backdrop-filter: blur(10px); border-radius: 18px; padding: 20px; margin-bottom: 14px; border: 1.5px solid #E8D5F5; box-shadow: 0 2px 12px rgba(142,68,173,0.08); animation: slideUp 0.4s ease-out; }
   .sec-title { font-size: 14px; font-weight: 700; color: #7D3C98; letter-spacing: 0.5px; margin-bottom: 14px; }
   .label { display: block; font-size: 11px; font-weight: 700; color: #A88BC3; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 5px; }
@@ -167,6 +171,7 @@
   <button class="tab active" onclick="showTab('meds')">&#128138; Meds</button>
   <button class="tab" onclick="showTab('vitals')">&#127777; Vitals</button>
   <button class="tab" onclick="showTab('notes')">&#128221; Notes</button>
+  <button class="tab" onclick="showTab('games')">&#127918; Games</button>
   <button class="tab" onclick="showTab('admin')" style="font-size:15px">&#9881;</button>
 </div>
 
@@ -291,6 +296,19 @@
     </div>
     <div id="notes-list"></div>
   </div>
+</div>
+
+<!-- ═══ GAMES TAB ═══ -->
+<div id="tab-games" class="hidden">
+  <a class="card game-link" href="games/unicorn/">
+    <span class="game-emoji">&#129412;</span>
+    <span><span class="game-name">Unicorn Games</span><span class="game-sub">Feed, dress up, stars &amp; letters</span></span>
+  </a>
+  <a class="card game-link" href="games/sightwords/">
+    <span class="game-emoji">&#9917;</span>
+    <span><span class="game-name">Sight Word Quest</span><span class="game-sub">Zap, mine &amp; spell sight words</span></span>
+  </a>
+  <p style="text-align:center;font-size:12px;color:#A88BC3">Progress saves to the family account, on every device.</p>
 </div>
 
 <!-- ═══ ADMIN TAB ═══ -->
@@ -436,8 +454,8 @@ function localNow() { var n = new Date(); return new Date(n.getTime() - n.getTim
 function setSyncStatus(t, c) { var el = document.getElementById("sync-status"); el.textContent = t; el.style.color = c || "#A88BC3"; }
 
 function showTab(name) {
-  ["meds","vitals","notes","admin"].forEach(function(t) { document.getElementById("tab-" + t).classList.toggle("hidden", t !== name); });
-  document.querySelectorAll(".tab").forEach(function(t, i) { t.classList.toggle("active", ["meds","vitals","notes","admin"][i] === name); });
+  ["meds","vitals","notes","games","admin"].forEach(function(t) { document.getElementById("tab-" + t).classList.toggle("hidden", t !== name); });
+  document.querySelectorAll(".tab").forEach(function(t, i) { t.classList.toggle("active", ["meds","vitals","notes","games","admin"][i] === name); });
   if (name === "meds") { fetchMedLogs().then(function() { refreshMedsTab(); }); }
   if (name === "vitals") { loadVitals(); updateScanStatus(); }
   if (name === "notes") { loadNotes(); }
@@ -1032,6 +1050,7 @@ document.getElementById("note-date").value = todayStr();
 document.getElementById("vital-datetime").value = localNow();
 document.getElementById("api-key").value = getApiKey();
 updateApiStatus();
+if (location.hash === "#games") showTab("games");
 setSyncStatus("Syncing...", "#A88BC3");
 (async function() { await Auth.ready; await fetchMedLogs(); await checkQRLog(); await refreshMedsTab(); setSyncStatus("Synced &#129412;", "#9B59B6"); })();
 </script>

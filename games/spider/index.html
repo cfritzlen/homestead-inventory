@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- AUTH_GATE + saved progress -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/auth.js"></script>
+<script src="../../assets/game-sync.js"></script>
+<script>GameSync.start('spider', ['spider1.save','spider1.stats'], '../../games.html');</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#17633a">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Spider">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<title>Spider Solitaire</title>
+<meta name="claude:search" content="Spider Solitaire card game, one suit (easy), built for playing on a phone. Tap a card to move it to the best spot, tap the stock to deal a new row, and build eight King-to-Ace runs to win. Classic green felt table with undo, hints, automatic saving of the game in progress, and win and loss stats. Also known as Spider, patience, or a solitaire card game.">
+<style>
+/* Design: classic green felt table, cream cards, brass accents. One screen, no scrolling. */
+:root{--felt:#17633a;--felt2:#0f4a2a;--line:rgba(255,255,255,.16);--brass:#e6c36a;--ink:#16181b;--card:#fbf9f2;--back:#27407e;--back2:#1b2d5c}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{font-family:Georgia,"Times New Roman",serif;color:#fff;background:radial-gradient(ellipse at 50% 20%,#1f7a48,var(--felt) 45%,var(--felt2));
+ display:flex;flex-direction:column;overflow:hidden;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;cursor:pointer;touch-action:manipulation}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* top bar */
+#top{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) calc(10px + env(safe-area-inset-right)) 6px calc(10px + env(safe-area-inset-left))}
+#fx{position:fixed;inset:0;width:100%;height:100%;z-index:25;display:none}
+#dWin{background:rgba(0,0,0,.15)}
+#stock{position:relative;height:50px;width:74px;flex:none;border:0;background:none;padding:0}
+#stock i{position:absolute;top:2px;width:32px;height:46px;border-radius:5px;border:1.5px solid #fff;
+ background:repeating-linear-gradient(45deg,var(--back) 0 4px,var(--back2) 4px 8px);box-shadow:0 1px 3px rgba(0,0,0,.4)}
+#stock.empty::after{content:"";position:absolute;left:0;top:2px;width:32px;height:46px;border-radius:5px;border:1.5px dashed var(--line)}
+#stockLbl{font-size:11px;letter-spacing:.06em;text-transform:uppercase;opacity:.85;line-height:1.25}
+#stockLbl b{display:block;font-size:15px;color:var(--brass);letter-spacing:0;text-transform:none}
+#info{margin-left:auto;display:flex;gap:14px;text-align:center}
+#info div{font-size:10px;letter-spacing:.08em;text-transform:uppercase;opacity:.85}
+#info b{display:block;font-size:18px;color:var(--brass);letter-spacing:0;font-variant-numeric:tabular-nums}
+
+/* board */
+#board{flex:1;min-height:0;display:flex;gap:3px;padding:4px 5px 0;overflow:hidden}
+.col{flex:1;min-width:0;position:relative}
+.slot{position:absolute;left:0;top:0;width:100%;border-radius:5px;border:1.5px dashed var(--line)}
+.card{position:absolute;left:0;width:100%;border-radius:5px;border:1px solid #8a8a80;background:var(--card);color:var(--ink);
+ box-shadow:0 -1px 2px rgba(0,0,0,.25);overflow:hidden;font-family:Georgia,serif;font-weight:700;line-height:1}
+.card .r{position:absolute;left:2px;top:2px;white-space:nowrap;letter-spacing:-.04em}
+.card .big{position:absolute;left:0;right:0;bottom:8%;text-align:center}
+.card.down{background:repeating-linear-gradient(45deg,var(--back) 0 4px,var(--back2) 4px 8px);border:1.5px solid #fff}
+.card.ghost{position:fixed;z-index:15;margin:0}
+.card.hint,.slot.hint{outline:3px solid var(--brass);outline-offset:-2px;z-index:5;animation:pulse .6s ease-in-out 2}
+.card.no{animation:shake .25s}
+@keyframes pop{from{transform:translateY(-10px);opacity:.4}to{transform:none;opacity:1}}
+@keyframes pulse{50%{outline-color:#fff}}
+@keyframes shake{25%{transform:translateX(-3px)}75%{transform:translateX(3px)}}
+
+/* bottom bar */
+#bar{display:flex;gap:6px;padding:8px 8px calc(12px + env(safe-area-inset-bottom))}
+#bar button{flex:1;padding:11px 0;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.28);font-size:15px}
+#bar button:active{background:rgba(0,0,0,.5)}
+#bar button:disabled{opacity:.4}
+#toast{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);background:rgba(0,0,0,.82);padding:9px 14px;border-radius:20px;
+ font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;z-index:20}
+#toast.on{opacity:1}
+
+/* dialogs */
+.veil{position:fixed;inset:0;background:rgba(0,0,0,.55);display:none;align-items:center;justify-content:center;z-index:30;padding:20px}
+.veil.on{display:flex}
+.box{background:#fbf9f2;color:var(--ink);border-radius:14px;padding:20px;width:100%;max-width:320px;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.5)}
+.box h2{margin:0 0 6px;font-size:24px;color:var(--felt2)}
+.box p{margin:0 0 14px;font-size:15px;line-height:1.4}
+.box table{width:100%;border-collapse:collapse;margin:8px 0 14px;font-size:16px}
+.box td{padding:7px 2px;border-bottom:1px solid #ddd8c8;text-align:left}
+.box td:last-child{text-align:right;font-weight:700;font-variant-numeric:tabular-nums}
+.btns{display:flex;gap:8px}
+.btns button{flex:1;padding:11px 0;border-radius:10px;border:1px solid #b9b39f;background:#fff;color:var(--ink);font-size:15px}
+.btns button.go{background:var(--felt);border-color:var(--felt2);color:#fff}
+.link{background:none;border:0;color:#8a2a2a;font-size:13px;margin-top:12px;text-decoration:underline}
+</style>
+</head>
+<body>
+
+<div id="top">
+  <button id="stock" aria-label="Deal a new row"></button>
+  <div id="stockLbl">Tap to deal<b id="deals">5 left</b></div>
+  <div id="info">
+    <div>Runs<b id="done">0/8</b></div>
+    <div>Moves<b id="moves">0</b></div>
+    <div>Score<b id="score">500</b></div>
+  </div>
+</div>
+
+<div id="board"></div>
+
+<div id="bar">
+  <button id="bUndo">Undo</button>
+  <button id="bHint">Hint</button>
+  <button id="bStats">Stats</button>
+  <button id="bNew">New</button>
+</div>
+<div id="toast"></div>
+<canvas id="fx"></canvas>
+
+<div class="veil" id="dNew"><div class="box">
+  <h2>Start a new game?</h2>
+  <p>This game will count as a loss.</p>
+  <div class="btns"><button data-close>Keep playing</button><button class="go" id="newYes">New game</button></div>
+</div></div>
+
+<div class="veil" id="dWin"><div class="box">
+  <h2>You won! ♠</h2>
+  <p id="winTxt"></p>
+  <div class="btns"><button class="go" id="winNew">Play again</button></div>
+</div></div>
+
+<div class="veil" id="dStats"><div class="box">
+  <h2>Your stats</h2>
+  <table>
+    <tr><td>Games played</td><td id="sP">0</td></tr>
+    <tr><td>Games won</td><td id="sW">0</td></tr>
+    <tr><td>Win rate</td><td id="sR">–</td></tr>
+    <tr><td>Win streak</td><td id="sS">0</td></tr>
+    <tr><td>Best score</td><td id="sB">–</td></tr>
+    <tr><td>Fewest moves</td><td id="sM">–</td></tr>
+  </table>
+  <div class="btns"><button class="go" data-close>Close</button></div>
+  <button class="link" id="sReset">Reset stats</button>
+</div></div>
+
+<script>
+(function(){
+var SAVE='spider1.save', STATS='spider1.stats';
+var NAMES=['','A','2','3','4','5','6','7','8','9','10','J','Q','K'];
+var $=function(id){return document.getElementById(id)};
+var board=$('board');
+var G, undo=[], hint=null, dealt=false, gone=[], toastT, hintT, winT, raf;
+var calm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+var stats={p:0,w:0,s:0,b:null,m:null};
+
+function load(k){try{var v=localStorage.getItem(k);return v?JSON.parse(v):null}catch(e){return null}}
+function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function saveAll(){store(SAVE,{G:G,undo:undo.slice(-60)});store(STATS,stats)}
+
+function newGame(){
+  var deck=[],i,j,t;
+  for(i=0;i<8;i++)for(j=1;j<=13;j++)deck.push(j);
+  for(i=deck.length-1;i>0;i--){j=Math.floor(Math.random()*(i+1));t=deck[i];deck[i]=deck[j];deck[j]=t}
+  G={cols:[],stock:[],done:0,moves:0,score:500,counted:false,won:false,nid:1};
+  for(i=0;i<10;i++){
+    var n=i<4?6:5,c=[];
+    for(j=0;j<n;j++)c.push({r:deck.pop(),up:j===n-1,id:G.nid++});
+    G.cols.push(c);
+  }
+  G.stock=deck; undo=[]; hint=null; gone=[];
+  board.innerHTML=''; dealt=true;
+  saveAll(); render();
+}
+
+function snap(){undo.push(JSON.stringify({cols:G.cols,stock:G.stock,done:G.done,moves:G.moves,score:G.score}));if(undo.length>200)undo.shift()}
+function ensureIds(){
+  if(!G.nid)G.nid=1;
+  G.cols.forEach(function(c){c.forEach(function(d){if(d.id==null)d.id=G.nid++})});
+}
+function count(){if(!G.counted){G.counted=true;stats.p++}}
+
+// index where the in-order run at the bottom of a column starts
+function runHead(c){
+  var i=c.length-1; if(i<0)return 0;
+  while(i>0&&c[i-1].up&&c[i-1].r===c[i].r+1)i--;
+  return i;
+}
+function isRun(c,i){ if(!c[i].up)return false; for(var k=i;k<c.length-1;k++)if(c[k].r!==c[k+1].r+1)return false; return true }
+
+function settle(ci){ // remove a finished K-A run, flip the new top card
+  var c=G.cols[ci];
+  if(c.length>=13){
+    var h=c.length-13, ok=c[h].up&&c[h].r===13&&isRun(c,h);
+    if(ok){gone=gone.concat(c.splice(h,13));G.done++;G.score+=100;toast('Run complete!')}
+  }
+  if(c.length&&!c[c.length-1].up)c[c.length-1].up=true;
+}
+
+function doMove(ci,i,cj){
+  snap(); count();
+  var run=G.cols[ci].splice(i);
+  G.cols[cj]=G.cols[cj].concat(run);
+  G.moves++; G.score=Math.max(0,G.score-1);
+  settle(ci); settle(cj);
+  after();
+}
+
+function after(){
+  hint=null;
+  if(G.done===8&&!G.won){
+    G.won=true; stats.w++; stats.s++;
+    if(stats.b===null||G.score>stats.b)stats.b=G.score;
+    if(stats.m===null||G.moves<stats.m)stats.m=G.moves;
+    $('winTxt').textContent='Score '+G.score+' in '+G.moves+' moves.';
+    party();
+  }
+  saveAll(); render();
+}
+
+function bestTarget(ci,i){
+  var card=G.cols[ci][i], best=-1, bs=-1;
+  for(var cj=0;cj<10;cj++){
+    if(cj===ci)continue;
+    var t=G.cols[cj], s;
+    if(!t.length){ if(i===0)continue; s=1 }
+    else if(t[t.length-1].r===card.r+1) s=100+(t.length-runHead(t));
+    else continue;
+    if(s>bs||(s===bs&&Math.abs(cj-ci)<Math.abs(best-ci))){bs=s;best=cj}
+  }
+  return best;
+}
+
+function tap(ci,i,el){
+  if(G.won)return;
+  var c=G.cols[ci];
+  if(!c[i].up)return;
+  if(!isRun(c,i)){nope(el,'Cards below must be in order');return}
+  var cj=bestTarget(ci,i);
+  if(cj<0){nope(el);return}
+  doMove(ci,i,cj);
+}
+function nope(el,msg){el.classList.remove('no');void el.offsetWidth;el.classList.add('no');if(msg)toast(msg)}
+
+function deal(){
+  if(G.won)return;
+  if(!G.stock.length){toast('No cards left to deal');return}
+  snap(); count();
+  for(var i=0;i<10;i++)G.cols[i].push({r:G.stock.pop(),up:true,id:G.nid++});
+  for(i=0;i<10;i++)settle(i);
+  dealt=true; G.moves++; G.score=Math.max(0,G.score-1);
+  after();
+}
+
+function doUndo(){
+  if(!undo.length||G.won)return;
+  var s=JSON.parse(undo.pop());
+  G.cols=s.cols;G.stock=s.stock;G.done=s.done;G.moves=s.moves;G.score=s.score;
+  ensureIds();hint=null;gone=[];saveAll();render();
+}
+
+function findHint(){
+  var ci,i,cj,c,t,h,n,best=null,bs=0,s,alt=null,as=0;
+  // 1: moves that build a longer run or uncover a card
+  for(ci=0;ci<10;ci++){
+    c=G.cols[ci];n=c.length;if(!n)continue;h=runHead(c);
+    for(i=h;i<n;i++)for(cj=0;cj<10;cj++){
+      t=G.cols[cj];if(cj===ci||!t.length||t[t.length-1].r!==c[i].r+1)continue;
+      var joined=(t.length-runHead(t))+(n-i);
+      if(i===h){ s=1000+joined+(h>0&&!c[h-1].up?50:0)+(h===0?30:0) }
+      else { // same-number shuffle: only kept as a last resort
+        if(joined>n-h&&joined>as){as=joined;alt={ci:ci,i:i,cj:cj}}
+        continue;
+      }
+      if(s>bs){bs=s;best={ci:ci,i:i,cj:cj}}
+    }
+  }
+  if(best)return best;
+  // 2: move a run into an empty column
+  for(cj=0;cj<10;cj++)if(!G.cols[cj].length){
+    for(ci=0;ci<10;ci++){
+      c=G.cols[ci];h=runHead(c);
+      if(h>0){s=(c[h-1].up?1:50)+(c.length-h); if(s>bs){bs=s;best={ci:ci,i:h,cj:cj}}}
+    }
+    break;
+  }
+  return best||(G.stock.length?null:alt);
+}
+function doHint(){
+  if(G.won)return;
+  var m=findHint();
+  if(m){hint=m}
+  else if(G.stock.length){hint={deal:true};toast('Deal a new row')}
+  else {hint=null;toast('No moves left. Try Undo or New.')}
+  render();
+  clearTimeout(hintT);hintT=setTimeout(function(){hint=null;render(false)},1600);
+}
+
+function toast(m){var t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(function(){t.classList.remove('on')},1500)}
+
+function render(anim){
+  var old={}, go=anim!==false&&!calm;
+  if(go)board.querySelectorAll('.card').forEach(function(e){old[e.dataset.id]={r:e.getBoundingClientRect(),el:e}});
+  var w=(board.clientWidth-10-27)/10, ch=w*1.42, avail=board.clientHeight-4-ch;
+  var fs=Math.max(10,Math.min(20,w*0.4));
+  board.innerHTML='';
+  for(var ci=0;ci<10;ci++){
+    var col=document.createElement('div');col.className='col';
+    var slot=document.createElement('div');slot.className='slot';slot.style.height=ch+'px';
+    var c=G.cols[ci];
+    if(hint&&hint.cj===ci&&!c.length)slot.classList.add('hint');
+    col.appendChild(slot);
+    var d=ch*0.13,u=Math.max(fs+5,ch*0.34),need=0,k;
+    for(k=0;k<c.length-1;k++)need+=c[k].up?u:d;
+    if(need>avail&&need>0){var f=avail/need;d*=f;u*=f}
+    var y=0;
+    for(k=0;k<c.length;k++){
+      var el=document.createElement('div'),cd=c[k];
+      el.className='card'+(cd.up?'':' down');
+      el.style.top=y+'px';el.style.height=ch+'px';el.dataset.id=cd.id;el.dataset.c=ci;
+      if(cd.up){
+        el.innerHTML='<span class="r" style="font-size:'+fs+'px">'+NAMES[cd.r]+'<span style="font-size:.8em">♠</span></span>'+
+          (k===c.length-1?'<span class="big" style="font-size:'+(w*0.62)+'px">♠</span>':'');
+        el.onclick=(function(a,b,e){return function(){tap(a,b,e)}})(ci,k,el);
+      }
+      if(hint&&((hint.ci===ci&&k>=hint.i)||(hint.cj===ci&&k===c.length-1)))el.classList.add('hint');
+      col.appendChild(el);
+      y+=cd.up?u:d;
+    }
+    board.appendChild(col);
+  }
+  if(go)slide(old);
+  dealt=false; gone=[];
+  var deals=G.stock.length/10, st=$('stock');
+  st.innerHTML='';st.className=deals?'':'empty';
+  for(var n=0;n<deals;n++){var p=document.createElement('i');p.style.left=(n*9)+'px';st.appendChild(p)}
+  st.style.outline=hint&&hint.deal?'3px solid var(--brass)':'none';
+  $('deals').textContent=deals?deals+' left':'None left';
+  $('done').textContent=G.done+'/8';
+  $('moves').textContent=G.moves;
+  $('score').textContent=G.score;
+  $('bUndo').disabled=!undo.length||G.won;
+}
+
+// glide cards from where they were to where they are now
+function slide(old){
+  var sr=$('stock').getBoundingClientRect(), list=[];
+  board.querySelectorAll('.card').forEach(function(e){
+    var o=old[e.dataset.id], n=e.getBoundingClientRect(), dx, dy, wait=0;
+    if(o){dx=o.r.left-n.left;dy=o.r.top-n.top}
+    else if(dealt){dx=sr.left-n.left;dy=sr.top-n.top;wait=e.dataset.c*35}
+    else return;
+    if(Math.abs(dx)<1&&Math.abs(dy)<1)return;
+    e.style.transition='none';e.style.transform='translate('+dx+'px,'+dy+'px)';e.style.zIndex=10;
+    list.push([e,wait]);
+  });
+  // finished runs fly up to the Runs counter
+  var dr=$('done').getBoundingClientRect(), ghosts=[];
+  gone.forEach(function(cd,n){
+    var o=old[cd.id]; if(!o)return;
+    var g=o.el; g.className='card ghost'; g.onclick=null;
+    g.style.cssText+=';left:'+o.r.left+'px;top:'+o.r.top+'px;width:'+o.r.width+'px;height:'+o.r.height+'px;transform:none;transition:none';
+    document.body.appendChild(g);
+    ghosts.push([g,dr.left+dr.width/2-o.r.left-o.r.width/2,dr.top-o.r.top,n*30]);
+  });
+  void board.offsetWidth;
+  list.forEach(function(a){
+    var e=a[0];
+    e.style.transition='transform .26s cubic-bezier(.2,.8,.3,1) '+a[1]+'ms';e.style.transform='';
+    setTimeout(function(){e.style.zIndex='';e.style.transition=''},300+a[1]);
+  });
+  ghosts.forEach(function(a){
+    var g=a[0];
+    g.style.transition='transform .5s ease-in '+a[3]+'ms, opacity .5s ease-in '+a[3]+'ms';
+    g.style.transform='translate('+a[1]+'px,'+a[2]+'px) scale(.4)';g.style.opacity='0';
+    setTimeout(function(){if(g.parentNode)g.parentNode.removeChild(g)},560+a[3]);
+  });
+}
+
+// win: cards bounce across the screen leaving trails
+function showWin(){clearTimeout(winT);$('dWin').classList.add('on')}
+function party(){
+  if(calm){showWin();return}
+  var cv=$('fx'), W=window.innerWidth, H=window.innerHeight, dpr=window.devicePixelRatio||1, x=cv.getContext('2d');
+  cv.width=W*dpr;cv.height=H*dpr;cv.style.display='block';x.setTransform(dpr,0,0,dpr,0,0);
+  var cw=Math.max(44,Math.min(72,W*0.15)), chh=cw*1.42, n=0, cur=null;
+  function draw(c){
+    var r=6,l=c.x,t=c.y;
+    x.beginPath();x.moveTo(l+r,t);x.arcTo(l+cw,t,l+cw,t+chh,r);x.arcTo(l+cw,t+chh,l,t+chh,r);x.arcTo(l,t+chh,l,t,r);x.arcTo(l,t,l+cw,t,r);x.closePath();
+    x.fillStyle='#fbf9f2';x.fill();x.lineWidth=1.5;x.strokeStyle='#3b3b36';x.stroke();
+    x.fillStyle='#16181b';x.textBaseline='top';x.textAlign='left';x.font='bold '+(cw*0.3)+'px Georgia,serif';x.fillText(NAMES[c.r]+'♠',l+4,t+4);
+    x.textAlign='center';x.font=(cw*0.6)+'px Georgia,serif';x.fillText('♠',l+cw/2,t+chh*0.42);
+  }
+  function step(){
+    for(var k=0;k<2;k++){
+      if(!cur){
+        if(n>=104){raf=0;return}
+        var pile=n%8;
+        cur={r:13-Math.floor(n/8),x:6+pile*(W-cw-12)/7,y:10,vx:(Math.random()<.5?-1:1)*(1.2+Math.random()*3),vy:-Math.random()*4};n++;
+      }
+      cur.vy+=0.38;cur.x+=cur.vx;cur.y+=cur.vy;
+      if(cur.y+chh>H){cur.y=H-chh;cur.vy*=-0.84}
+      draw(cur);
+      if(cur.x<-cw||cur.x>W)cur=null;
+    }
+    raf=requestAnimationFrame(step);
+  }
+  cv.onclick=showWin;
+  winT=setTimeout(showWin,3200);
+  step();
+}
+function stopParty(){
+  clearTimeout(winT);if(raf)cancelAnimationFrame(raf);raf=0;
+  var cv=$('fx');cv.style.display='none';cv.width=1;
+}
+
+function showStats(){
+  $('sP').textContent=stats.p;$('sW').textContent=stats.w;
+  $('sR').textContent=stats.p?Math.round(stats.w/stats.p*100)+'%':'–';
+  $('sS').textContent=stats.s;
+  $('sB').textContent=stats.b===null?'–':stats.b;
+  $('sM').textContent=stats.m===null?'–':stats.m;
+  $('dStats').classList.add('on');
+}
+function startFresh(){
+  if(G&&G.counted&&!G.won)stats.s=0; // abandoned game breaks the streak
+  document.querySelectorAll('.veil').forEach(function(v){v.classList.remove('on')});
+  stopParty();
+  newGame();
+}
+
+$('stock').onclick=deal;
+$('bUndo').onclick=doUndo;
+$('bHint').onclick=doHint;
+$('bStats').onclick=showStats;
+$('bNew').onclick=function(){ if(G.counted&&!G.won)$('dNew').classList.add('on'); else startFresh() };
+$('newYes').onclick=startFresh;
+$('winNew').onclick=startFresh;
+$('sReset').onclick=function(){stats={p:G.counted?1:0,w:G.won?1:0,s:G.won?1:0,b:null,m:null};saveAll();showStats()};
+document.querySelectorAll('[data-close]').forEach(function(b){b.onclick=function(){b.closest('.veil').classList.remove('on')}});
+window.addEventListener('resize',function(){if(G)render(false)});
+
+var s=load(STATS); if(s&&typeof s.p==='number')stats=s;
+var sv=load(SAVE);
+if(sv&&sv.G&&sv.G.cols&&sv.G.cols.length===10){
+  G=sv.G;undo=sv.undo||[];ensureIds();render(false);
+  if(G.won){$('winTxt').textContent='Score '+G.score+' in '+G.moves+' moves.';$('dWin').classList.add('on')}
+}else newGame();
+
+})();
+</script>
+</body>
+</html>

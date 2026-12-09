@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- AUTH_GATE -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/auth.js"></script>
+<script>Auth.requireAuth();</script>
+
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mom's Games</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🃏</text></svg>">
+    <link href="https://fonts.googleapis.com/css2?family=Crimson+Pro:wght@300;400;600&family=Karla:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        :root { --sage-500: #7a9061; --sage-600: #5f734c; --sage-700: #4a5a3b; --cream: #ece8dd; --taupe: #c4b5a4; --charcoal: #4a4d47; }
+        body { font-family: 'Karla', sans-serif; background: var(--charcoal); min-height: 100vh; color: var(--cream); }
+        .main-content { padding: 32px 16px; max-width: 760px; margin: 0 auto; }
+        .back { color: var(--taupe); text-decoration: none; font-size: 0.95rem; }
+        h1 { font-family: 'Crimson Pro', serif; font-size: 2.4rem; font-weight: 300; text-align: center; margin: 12px 0 6px; }
+        .subtitle { text-align: center; color: var(--taupe); margin-bottom: 28px; }
+        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+        .game-card { background: rgba(236,232,221,0.95); border-radius: 16px; padding: 26px 14px; text-align: center; text-decoration: none; color: var(--charcoal); position: relative; box-shadow: 0 4px 20px rgba(0,0,0,0.3); }
+        .game-card::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 4px; background: var(--sage-500); border-radius: 16px 16px 0 0; }
+        .game-card:active { transform: scale(0.98); }
+        .icon { font-size: 3rem; margin-bottom: 10px; }
+        .name { font-family: 'Crimson Pro', serif; font-size: 1.4rem; font-weight: 600; color: var(--sage-700); }
+        .stat { font-size: 0.85rem; color: var(--sage-600); margin-top: 6px; min-height: 1.2em; }
+    </style>
+</head>
+<body>
+    <div class="main-content">
+        <a class="back" href="index.html">← Hub</a>
+        <h1>Mom's Games</h1>
+        <p class="subtitle">Progress saves on every device</p>
+        <div class="grid">
+            <a class="game-card" href="games/spider/">
+                <div class="icon">🕷️</div>
+                <div class="name">Spider Solitaire</div>
+                <div class="stat" id="stat-spider"></div>
+            </a>
+            <a class="game-card" href="games/watersort/">
+                <div class="icon">🧪</div>
+                <div class="name">Water Sort</div>
+                <div class="stat" id="stat-watersort"></div>
+            </a>
+        </div>
+    </div>
+    <script>
+    // Show where each game stands, from the saved progress.
+    (async function () {
+        await Auth.ready;
+        var r = await Auth.client.from('game_progress').select('game,data').in('game', ['spider', 'watersort']);
+        (r.data || []).forEach(function (row) {
+            try {
+                if (row.game === 'spider') {
+                    var st = JSON.parse(row.data['spider1.stats'] || 'null');
+                    if (st && st.p) document.getElementById('stat-spider').textContent = st.w + ' won of ' + st.p + ' played';
+                } else {
+                    var ws = JSON.parse(row.data['wsort.save'] || 'null');
+                    if (ws && ws.level) document.getElementById('stat-watersort').textContent = 'Level ' + ws.level;
+                }
+            } catch (e) {}
+        });
+    })();
+    </script>
+</body>
+</html>
