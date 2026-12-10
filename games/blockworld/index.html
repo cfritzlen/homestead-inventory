@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <!-- AUTH_GATE (added by tools/build-for-homestead.mjs) -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="../../assets/auth.js"></script>
+  <script>
+    Auth.requireAuth();
+    addEventListener('DOMContentLoaded', function () {
+      if (location.hash) return;
+      var a = document.createElement('a');
+      a.href = '../../kids-hub.html#games';
+      a.textContent = '\u2302';
+      a.setAttribute('aria-label', 'Back to Kids Hub');
+      a.style.cssText = 'position:fixed;left:10px;top:calc(10px + env(safe-area-inset-top));z-index:9999;width:44px;height:44px;border-radius:50%;background:rgba(0,0,0,.28);color:#fff;font:26px/44px system-ui,sans-serif;text-align:center;text-decoration:none;';
+      document.body.appendChild(a);
+    });
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Block World</title>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #000; }
+    #app { position: fixed; inset: 0; }
+    canvas { display: block; touch-action: none; }
+  </style>
+  <script type="module" crossorigin src="./assets/index-Bbtj03M5.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/profile-NrQ0-OeF.js">
+</head>
+<body>
+  <div id="app"></div>
+</body>
+</html>
