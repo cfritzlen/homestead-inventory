@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- AUTH_GATE + saved progress -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="../../assets/auth.js"></script>
+<script src="../../assets/game-sync.js"></script>
+<script>GameSync.start('draw', ['draw.cfg'], '../../kids-hub.html#games');</script>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#ffe9a8">
+<title>Drawing</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Andika:wght@400;700&display=swap">
+<style>
+/* Design: a sheet of white paper on a sunny desk. Chunky crayon-box buttons, picture-only so no reading is needed. */
+:root{--s:1;--t:1;--desk:#ffe9a8;--desk2:#ffd97a;--ink:#3b3350;--card:#fff;--edge:rgba(59,51,80,.18);--on:#ff7a59}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{font-family:Andika,"Chalkboard SE","Comic Sans MS","Trebuchet MS",sans-serif;color:var(--ink);background:linear-gradient(var(--desk),var(--desk2));
+ display:flex;flex-direction:column;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;padding:0;touch-action:manipulation}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#top{display:flex;align-items:center;gap:calc(8px*var(--t));padding:calc(8px + env(safe-area-inset-top)) 10px 8px}
+.ic{font-size:calc(26px*var(--t));width:calc(52px*var(--t));height:calc(52px*var(--t));border-radius:16px;background:var(--card);box-shadow:0 4px 0 var(--edge);flex:none}
+.ic:active{transform:translateY(3px);box-shadow:0 1px 0 var(--edge)}
+.ic.on{box-shadow:0 0 0 4px var(--on),0 4px 0 var(--edge)}
+#stars{margin:0 auto;font-size:calc(22px*var(--t));font-weight:700;background:rgba(255,255,255,.7);border-radius:14px;padding:4px 12px;white-space:nowrap}
+
+#stage{flex:1;min-height:0;position:relative;margin:0 10px;border-radius:18px;background:#fff;box-shadow:0 5px 0 var(--edge);overflow:hidden}
+#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#ink{touch-action:none}
+.fl{position:absolute;z-index:6;font-size:calc(28px*var(--s));width:calc(58px*var(--s));height:calc(58px*var(--s));border-radius:50%;background:var(--desk);box-shadow:0 4px 0 var(--edge);display:none}
+.fl:active{transform:translateY(3px)}
+body.trace.has .fl{display:block}
+#bPick{left:10px;top:10px}
+#bHear{right:10px;top:10px}
+#bNext{right:10px;bottom:10px;background:#7bd88f}
+#bNext.go{animation:pulse .8s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.18)}}
+.spark{position:absolute;pointer-events:none;z-index:25;animation:fly .9s ease-out forwards}
+@keyframes fly{to{transform:translate(var(--dx),var(--dy)) scale(.3) rotate(200deg);opacity:0}}
+
+/* crayon box */
+#pal{display:grid;grid-template-columns:repeat(8,1fr);gap:calc(6px*var(--t));padding:10px 10px calc(10px + env(safe-area-inset-bottom)) 48px}
+#cols,#sizes{display:contents}
+.sw{aspect-ratio:1;max-height:calc(54px*var(--s));width:100%;max-width:calc(54px*var(--s));justify-self:center;border-radius:50%;border:4px solid #fff;box-shadow:0 3px 0 var(--edge);display:flex;align-items:center;justify-content:center}
+.sw.on{box-shadow:0 0 0 4px var(--ink)}
+.sw.sz{background:#fff}
+.sw.sz i{display:block;border-radius:50%;background:var(--pen,#333)}
+
+/* sideways: the crayon box becomes a rail on the left so the paper is as big as it can be */
+body.land{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto 1fr}
+body.land #pal{grid-column:1;grid-row:1/3;display:flex;flex-direction:column;gap:6px;width:calc(112px*var(--t));padding:calc(8px + env(safe-area-inset-top)) 6px calc(46px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left))}
+body.land #cols{display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(6,minmax(0,1fr));gap:5px;flex:1;min-height:0}
+body.land #sizes{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;flex:none}
+body.land #cols .sw{aspect-ratio:auto;width:100%;height:100%;max-width:none;max-height:none;border-radius:16px}
+body.land #top{grid-column:2;grid-row:1;padding-bottom:6px}
+body.land #stage{grid-column:2;grid-row:2;margin:0 10px calc(10px + env(safe-area-inset-bottom)) 4px}
+
+/* picker for what to trace */
+#pick{position:absolute;inset:0;z-index:10;background:#fffdf5;display:none;flex-direction:column}
+body.trace.picking #pick{display:flex}
+#cats{display:flex;gap:8px;padding:10px;justify-content:center;flex:none}
+#cats button{flex:1;max-width:calc(120px*var(--s));height:calc(56px*var(--s));font-size:calc(28px*var(--s));border-radius:16px;background:var(--desk);box-shadow:0 4px 0 var(--edge)}
+#cats button.on{background:#fff;box-shadow:0 0 0 4px var(--on),0 4px 0 var(--edge)}
+#grid{flex:1;min-height:0;overflow-y:auto;touch-action:pan-y;display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(86px*var(--s)),1fr));gap:10px;padding:6px 12px 20px;align-content:start}
+.it{position:relative;height:calc(86px*var(--s));border-radius:18px;background:#fff;border:3px solid var(--desk2);box-shadow:0 4px 0 var(--edge);font-size:calc(46px*var(--s));font-weight:700;display:flex;align-items:center;justify-content:center;line-height:1;overflow:hidden}
+.it.w{height:calc(62px*var(--s));font-size:calc(26px*var(--s))}
+.it:active{transform:translateY(3px)}
+.it.done::after{content:"⭐";position:absolute;right:3px;top:3px;font-size:calc(18px*var(--s))}
+.it.edit{border-style:dashed;background:var(--desk);font-size:calc(30px*var(--s))}
+#names{grid-column:1/-1;background:#fff;border:3px solid var(--desk2);border-radius:18px;padding:14px;font-size:17px;display:none}
+#names.on{display:block}
+#names p{margin:0 0 8px}
+#names input{width:100%;font:inherit;font-size:20px;padding:10px 12px;border-radius:12px;border:2px solid #cfc7b0;user-select:text;-webkit-user-select:text;touch-action:auto}
+#names button{margin-top:10px;background:#7bd88f;border-radius:12px;padding:10px 22px;font-weight:700;box-shadow:0 4px 0 var(--edge)}
+</style>
+</head>
+<body>
+<div id="top">
+  <button class="ic on" id="mFree" aria-label="Free drawing">🎨</button>
+  <button class="ic" id="mTrace" aria-label="Trace letters and words">✏️</button>
+  <div id="stars">⭐ 0</div>
+  <button class="ic" id="bUndo" aria-label="Undo">↩️</button>
+  <button class="ic" id="bErase" aria-label="Eraser">🧽</button>
+  <button class="ic" id="bClear" aria-label="Clear the page">🗑️</button>
+</div>
+<div id="stage">
+  <canvas id="guide"></canvas>
+  <canvas id="ink"></canvas>
+  <button class="fl" id="bPick" aria-label="Pick something else">🔙</button>
+  <button class="fl" id="bHear" aria-label="Hear it">🔊</button>
+  <button class="fl" id="bNext" aria-label="Next one">➡️</button>
+  <div id="pick">
+    <div id="cats"></div>
+    <div id="grid"></div>
+  </div>
+</div>
+<div id="pal"><div id="cols"></div><div id="sizes"></div></div>
+
+<script>
+(function(){
+function $(i){return document.getElementById(i)}
+function mk(tag,cls,html){var e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e}
+function get(k,d){try{var v=JSON.parse(localStorage.getItem(k));return v==null?d:v}catch(e){return d}}
+function rnd(a){return a[Math.floor(Math.random()*a.length)]}
+
+/* ---------- things to trace ---------- */
+var PICS=[['🐱','cat'],['🐶','dog'],['🐷','pig'],['🐮','cow'],['🐔','hen'],['🦆','duck'],['🐐','goat'],['🐴','horse'],['🐑','sheep'],['🐝','bee'],['🐸','frog'],['🐟','fish'],['🐦','bird'],['🥚','egg'],
+ ['☀️','sun'],['🌙','moon'],['⭐','star'],['🌳','tree'],['🌽','corn'],['🍎','apple'],['🥛','milk'],['🎂','cake'],['⚽','ball'],['🎩','hat'],['🥤','cup'],['🛏️','bed'],['🚌','bus'],['🚗','car'],['⛵','boat'],['🚜','tractor'],['🦄','unicorn'],['🌈','rainbow']];
+var ABC='ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+/* Dolch pre-primer then primer, the same list Sight Word Quest uses */
+var SIGHT=('the and a I to is you it in said for up look go we can see me my not here come play run big little one two three red blue yellow jump find help make down away funny where '+
+ 'he she was that they all are at be but on have with this like do did am no yes so what there out went will want good new now our too came get say saw ran ride eat ate who well must into under soon please pretty four black brown white').split(' ');
+var CATS=[['pic','🖼️'],['abc','🔤'],['word','👀'],['name','💛']];
+
+var cfg=get('draw.cfg',{});cfg.names=cfg.names||[];cfg.stars=cfg.stars||0;cfg.done=cfg.done||{};cfg.cat=cfg.cat||'pic';
+function save(){try{localStorage.setItem('draw.cfg',JSON.stringify(cfg))}catch(e){}}
+function list(cat){
+  if(cat==='pic')return PICS.map(function(p){return{k:'pic:'+p[1],t:p[1],e:p[0],say:p[1],tile:p[0]}});
+  if(cat==='abc')return ABC.map(function(l){return{k:'abc:'+l,t:l+l.toLowerCase(),say:l,tile:l+l.toLowerCase(),w:1}});
+  if(cat==='word')return SIGHT.map(function(w){return{k:'word:'+w,t:w,say:w,tile:w,w:1}});
+  return cfg.names.map(function(n){return{k:'name:'+n,t:n,say:n,tile:n,w:1}});
+}
+
+/* ---------- sound + voice ---------- */
+var ac=null;
+function tone(f,t,d,type,vol){
+  try{
+    if(!ac)ac=new (window.AudioContext||window.webkitAudioContext)();
+    if(ac.state==='suspended')ac.resume();
+    var o=ac.createOscillator(),gn=ac.createGain(),s=ac.currentTime+t;
+    o.type=type||'sine';o.frequency.value=f;gn.gain.setValueAtTime(vol||.16,s);gn.gain.exponentialRampToValueAtTime(.001,s+d);
+    o.connect(gn);gn.connect(ac.destination);o.start(s);o.stop(s+d);
+  }catch(e){}
+}
+function pop(){tone(520,0,.08,'triangle');tone(780,.05,.1,'triangle')}
+function yay(){[523,659,784,1047,1319].forEach(function(f,i){tone(f,i*.09,.3)})}
+function say(t){try{var s=window.speechSynthesis;if(!s)return;s.cancel();var u=new SpeechSynthesisUtterance(t);u.rate=.85;u.pitch=1.2;s.speak(u)}catch(e){}}
+var calm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion:reduce)').matches;
+function sparkle(px,py,n){
+  if(calm)return;
+  for(var i=0;i<n;i++){
+    var s=mk('div','spark',rnd(['✨','⭐','🌟','💖','🎉']));
+    s.style.cssText='left:'+px+'px;top:'+py+'px;font-size:'+(18+Math.random()*20)*S+'px;--dx:'+((Math.random()-.5)*260)+'px;--dy:'+((Math.random()-.7)*240)+'px';
+    stage.appendChild(s);setTimeout(function(e){return function(){if(e.parentNode)e.parentNode.removeChild(e)}}(s),900);
+  }
+}
+
+/* ---------- the paper ---------- */
+var stage=$('stage'),gcv=$('guide'),cv=$('ink'),g=gcv.getContext('2d'),x=cv.getContext('2d');
+var W=0,H=0,D=1,S=1,land=false;
+var mode='free',color='#e53935',size=1,erase=false;
+var ink={free:[],trace:[]},trash={free:null,trace:null},live={};
+var item=null,items=[],cov=null,penW=14;
+var COLORS=['#e53935','#fb8c00','#fdd835','#43a047','#26c6da','#1e88e5','#8e24aa','#ff6fb5','#8d5a3b','#222222','#9e9e9e','rainbow'];
+var FONT='Andika,"Chalkboard SE","Comic Sans MS","Trebuchet MS",sans-serif';
+
+function width(){return mode==='trace'&&item?penW*[.65,1,1.5][size]:[6,14,30][size]*S}
+function col(s,i){return s.c==='rainbow'?'hsl('+Math.round((s.h+i*3)%360)+',90%,55%)':s.c}
+function seg(s,from){
+  var p=s.p;x.lineCap=x.lineJoin='round';x.lineWidth=s.w;x.globalCompositeOperation=s.e?'destination-out':'source-over';
+  if(from<2){x.fillStyle=col(s,0);x.beginPath();x.arc(p[0],p[1],s.w/2,0,6.3);x.fill()}
+  for(var i=Math.max(2,from);i<p.length;i+=2){x.strokeStyle=col(s,i);x.beginPath();x.moveTo(p[i-2],p[i-1]);x.lineTo(p[i],p[i+1]);x.stroke()}
+  x.globalCompositeOperation='source-over';
+}
+function redraw(){x.clearRect(0,0,W,H);ink[mode].forEach(function(s){seg(s,0)})}
+function pos(e){var r=cv.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
+
+cv.onpointerdown=function(e){
+  try{cv.setPointerCapture(e.pointerId)}catch(z){}
+  var p=pos(e),s={c:color,w:width(),e:erase,h:Math.random()*360,p:[p.x,p.y]};
+  ink[mode].push(s);trash[mode]=null;live[e.pointerId]=s;seg(s,0);mark(p.x,p.y,p.x,p.y,s);
+};
+cv.onpointermove=function(e){
+  var s=live[e.pointerId];if(!s)return;
+  var evs=e.getCoalescedEvents?e.getCoalescedEvents():[];if(!evs.length)evs=[e];
+  evs.forEach(function(ev){
+    var p=pos(ev),n=s.p.length,lx=s.p[n-2],ly=s.p[n-1];
+    if(Math.abs(p.x-lx)+Math.abs(p.y-ly)<2)return;
+    s.p.push(p.x,p.y);seg(s,n);mark(lx,ly,p.x,p.y,s);
+  });
+};
+cv.onpointerup=cv.onpointercancel=function(e){if(live[e.pointerId]){delete live[e.pointerId];check()}};
+
+/* ---------- tracing: dotted word on handwriting lines, and noticing when it has been traced ---------- */
+function spaced(c,px){try{if('letterSpacing' in c)c.letterSpacing=px+'px'}catch(e){}}
+function layout(){
+  g.clearRect(0,0,W,H);cov=null;$('bNext').classList.remove('go');
+  if(mode!=='trace'||!item)return;
+  var pad=W*.05,box;
+  g.setLineDash([]);g.textAlign='center';g.textBaseline='middle';g.fillStyle='#000';spaced(g,0);
+  if(item.e){
+    var es=land?Math.min(W*.24,H*.55):Math.min(W*.45,H*.26);
+    g.font=es+'px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';
+    if(land){g.fillText(item.e,W*.18,H*.52);box={x:W*.34,y:H*.05,w:W*.62,h:H*.9}}
+    else{g.fillText(item.e,W/2,H*.2);box={x:pad,y:H*.36,w:W-pad*2,h:H*.5}}
+  }else box={x:pad,y:H*.1,w:W-pad*2,h:H*.8};
+  // measure at 100px, then scale the word to fill its box
+  var t=item.t;g.font='700 100px '+FONT;spaced(g,7);g.textAlign='left';g.textBaseline='alphabetic';
+  var tw=g.measureText(t).width,asc=g.measureText('h').actualBoundingBoxAscent||74,desc=g.measureText('g').actualBoundingBoxDescent||22,xh=g.measureText('x').actualBoundingBoxAscent||50;
+  var k=Math.min(box.w/tw,box.h*.78/(asc+desc),3.4*S),fs=100*k,base=box.y+box.h/2+(asc-desc)*k/2,x0=box.x+(box.w-tw*k)/2;
+  // handwriting lines: top line, dashed middle, baseline
+  g.lineWidth=Math.max(2,fs*.012);g.strokeStyle='#bcd7ee';
+  [[asc,0],[xh,1],[0,0]].forEach(function(l){var y=base-l[0]*k;g.setLineDash(l[1]?[fs*.06,fs*.06]:[]);if(!l[0])g.strokeStyle='#f3a9a9';g.beginPath();g.moveTo(box.x,y);g.lineTo(box.x+box.w,y);g.stroke()});
+  g.font='700 '+fs+'px '+FONT;spaced(g,fs*.07);
+  g.fillStyle='#eceef4';g.fillText(t,x0,base);
+  g.setLineDash([fs*.035,fs*.04]);g.lineWidth=Math.max(2,fs*.014);g.strokeStyle='#8d97b0';g.lineJoin='round';g.strokeText(t,x0,base);g.setLineDash([]);
+  // a small map of where the letters are, to tell how much has been traced
+  var cell=Math.max(3,fs*.022),mw=Math.ceil(W/cell),mh=Math.ceil(H/cell),oc=document.createElement('canvas');oc.width=mw;oc.height=mh;
+  var o=oc.getContext('2d');o.scale(1/cell,1/cell);o.font='700 '+fs+'px '+FONT;spaced(o,fs*.07);o.textBaseline='alphabetic';o.fillText(t,x0,base);
+  var d=o.getImageData(0,0,mw,mh).data,need=new Uint8Array(mw*mh),total=0;
+  for(var i=0;i<need.length;i++)if(d[i*4+3]>110){need[i]=1;total++}
+  cov={cell:cell,mw:mw,mh:mh,need:need,total:total,got:0,r:fs*.06,done:!total};
+  penW=fs*.11;
+}
+function mark(ax,ay,bx,by,s){
+  if(!cov||cov.done||s.e)return;
+  var R=Math.max(s.w/2,cov.r),c=cov.cell,L=Math.sqrt((bx-ax)*(bx-ax)+(by-ay)*(by-ay)),n=Math.max(1,Math.ceil(L/c)),rc=Math.ceil(R/c);
+  for(var q=0;q<=n;q++){
+    var px=ax+(bx-ax)*q/n,py=ay+(by-ay)*q/n,cx=Math.floor(px/c),cy=Math.floor(py/c);
+    for(var j=-rc;j<=rc;j++)for(var i=-rc;i<=rc;i++){
+      if(i*i+j*j>rc*rc)continue;var u=cx+i,v=cy+j;if(u<0||v<0||u>=cov.mw||v>=cov.mh)continue;
+      var id=v*cov.mw+u;if(cov.need[id]===1){cov.need[id]=2;cov.got++}
+    }
+  }
+}
+function check(){
+  if(!cov||cov.done||cov.got/cov.total<.72)return;
+  cov.done=true;
+  if(!cfg.done[item.k]){cfg.done[item.k]=1}
+  cfg.stars++;save();$('stars').textContent='⭐ '+cfg.stars;
+  yay();for(var i=0;i<4;i++)sparkle(W*(.2+.2*i),H*.45,8);
+  setTimeout(function(){say(rnd(['Great job!','You did it!','Beautiful!','Wow!'])+' '+item.say+'!')},250);
+  $('bNext').classList.add('go');
+}
+
+/* ---------- picker ---------- */
+function openItem(it){
+  item=it;ink.trace=[];trash.trace=null;erase=false;$('bErase').classList.remove('on');
+  document.body.classList.remove('picking');document.body.classList.add('has');
+  fit();pop();setTimeout(function(){say(it.say)},200);
+}
+function showPick(){
+  document.body.classList.add('picking');
+  [].forEach.call($('cats').children,function(b,i){b.className=CATS[i][0]===cfg.cat?'on':''});
+  var grid=$('grid');grid.innerHTML='';grid.scrollTop=0;
+  items=list(cfg.cat);
+  items.forEach(function(it){
+    var b=mk('button','it'+(it.w?' w':'')+(cfg.done[it.k]?' done':''));b.textContent=it.tile;
+    if(it.w)b.style.fontSize='calc('+Math.min(26,110/Math.max(3,it.tile.length)*1.15)+'px*var(--s))';
+    b.onclick=function(){openItem(it)};grid.appendChild(b);
+  });
+  if(cfg.cat==='name'){
+    var ed=mk('button','it w edit');ed.textContent=items.length?'✏️':'➕';ed.setAttribute('aria-label','Grown-ups: add or change names');grid.appendChild(ed);
+    var box=mk('div',null,'<p>Grown-ups: type the names or words to trace, with commas between them.</p><input id="nIn" autocomplete="off" autocapitalize="words" placeholder="Emma, Jack"><button id="nOk">Save</button>');
+    box.id='names';grid.appendChild(box);
+    ed.onclick=function(){box.classList.add('on');$('nIn').value=cfg.names.join(', ');$('nIn').focus()};
+    $('nOk').onclick=function(){
+      cfg.names=$('nIn').value.split(',').map(function(n){return n.trim().slice(0,14)}).filter(Boolean).slice(0,12);save();showPick();
+    };
+    if(!items.length){box.classList.add('on');suggestNames()}
+  }
+}
+/* first time: offer the kids' names already set up on the Color Chart */
+function suggestNames(){
+  try{
+    if(!window.Auth||!Auth.client)return;
+    Auth.client.from('color_chart_kids').select('name').order('created_at').then(function(r){
+      var inp=$('nIn');if(!inp||inp.value||!r||!r.data)return;
+      inp.value=r.data.map(function(k){return k.name}).filter(Boolean).join(', ');
+    },function(){});
+  }catch(e){}
+}
+CATS.forEach(function(c){var b=mk('button',null,c[1]);b.onclick=function(){pop();cfg.cat=c[0];save();showPick()};$('cats').appendChild(b)});
+
+/* ---------- crayon box + buttons ---------- */
+function paint(){
+  [].forEach.call($('cols').children,function(b,i){b.classList.toggle('on',!erase&&COLORS[i]===color)});
+  [].forEach.call($('sizes').children,function(b,i){b.classList.toggle('on',i===size)});
+  $('sizes').style.setProperty('--pen',color==='rainbow'?'#8e24aa':color);
+}
+COLORS.forEach(function(c){
+  var b=mk('button','sw');b.style.background=c==='rainbow'?'conic-gradient(#ff6b6b,#ffb84d,#ffe66d,#7bd88f,#6bc5ff,#b28dff,#ff6b6b)':c;
+  b.setAttribute('aria-label',c==='rainbow'?'Rainbow':'Color');
+  b.onclick=function(){color=c;erase=false;$('bErase').classList.remove('on');pop();paint()};$('cols').appendChild(b);
+});
+[28,50,78].forEach(function(pc,i){
+  var b=mk('button','sw sz','<i style="width:'+pc+'%;height:'+pc+'%"></i>');b.setAttribute('aria-label',['Thin','Medium','Thick'][i]);
+  b.onclick=function(){size=i;pop();paint()};$('sizes').appendChild(b);
+});
+$('bErase').onclick=function(){erase=!erase;this.classList.toggle('on',erase);pop();paint()};
+$('bUndo').onclick=function(){
+  var a=ink[mode];
+  if(!a.length&&trash[mode]){ink[mode]=trash[mode];trash[mode]=null}else a.pop();
+  tone(300,0,.1,'triangle');redraw();
+};
+$('bClear').onclick=function(){if(!ink[mode].length)return;trash[mode]=ink[mode];ink[mode]=[];tone(200,0,.2,'triangle');redraw();if(mode==='trace')layout()};
+function setMode(m){
+  mode=m;live={};document.body.classList.toggle('trace',m==='trace');
+  $('mFree').classList.toggle('on',m==='free');$('mTrace').classList.toggle('on',m==='trace');
+  if(m==='trace'&&!item)showPick();
+  fit();
+}
+$('mFree').onclick=function(){pop();setMode('free')};
+$('mTrace').onclick=function(){pop();if(mode==='trace')showPick();else setMode('trace')};
+$('bPick').onclick=function(){pop();showPick()};
+$('bHear').onclick=function(){if(item)say(item.say)};
+$('bNext').onclick=function(){
+  if(!item)return;
+  var l=list(cfg.cat),i=0;l.forEach(function(it,n){if(it.k===item.k)i=n});
+  openItem(l[(i+1)%l.length]||item);
+};
+
+/* ---------- fit the paper to the screen (and keep the picture when the tablet turns) ---------- */
+function fit(){
+  var iw=window.innerWidth,ih=window.innerHeight;land=iw>ih*1.15;S=Math.max(1,Math.min(2.4,Math.min(iw,ih)/400));
+  document.body.classList.toggle('land',land);document.body.style.setProperty('--s',S);document.body.style.setProperty('--t',Math.min(S,1.5));
+  var w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
+  if(W&&(w!==W||h!==H)){
+    var fx=w/W,fy=h/H,m=Math.min(fx,fy);
+    ink.free.forEach(function(s){for(var i=0;i<s.p.length;i+=2){s.p[i]*=fx;s.p[i+1]*=fy}s.w*=m});
+    ink.trace=[];trash.trace=null;
+  }
+  W=w;H=h;D=Math.min(2,window.devicePixelRatio||1);
+  [gcv,cv].forEach(function(c){c.width=W*D;c.height=H*D});
+  g.setTransform(D,0,0,D,0,0);x.setTransform(D,0,0,D,0,0);
+  layout();redraw();
+}
+var rz;window.addEventListener('resize',function(){clearTimeout(rz);rz=setTimeout(fit,200)});
+$('stars').textContent='⭐ '+cfg.stars;
+paint();fit();
+// the word font may arrive a moment after the page: lay the word out again once it has
+if(document.fonts&&document.fonts.load)document.fonts.load('700 100px Andika').then(function(){if(item)layout()},function(){});
+})();
+</script>
+</body>
+</html>

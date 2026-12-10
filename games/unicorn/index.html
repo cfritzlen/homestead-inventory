@@ -13,7 +13,7 @@
 <meta name="claude:search" content="Unicorn Games, seven simple mini-games for a preschooler on a phone, picked with big picture tabs and no reading needed. Feed the unicorn the matching treat, catch falling stars, dress up the unicorn, play hide and seek, paint rainbows with a finger, hop from cloud to cloud, and pop bubbles to learn letters. Pastel sky look with sparkle sounds and a spoken voice; nothing can be lost or failed. Also a toddler or kids unicorn game.">
 <style>
 /* Design: soft pastel sky, chunky rounded shapes, picture-only buttons big enough for small fingers. */
-:root{--sky1:#bfe3ff;--sky2:#ffe3f6;--ink:#4a3a6b;--card:rgba(255,255,255,.78);--pink:#ff8fc8;--gold:#ffcf4d}
+:root{--s:1;--sky1:#bfe3ff;--sky2:#ffe3f6;--ink:#4a3a6b;--card:rgba(255,255,255,.78);--pink:#ff8fc8;--gold:#ffcf4d}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{height:100%;margin:0}
 body{font-family:"Arial Rounded MT Bold","Avenir Next","Trebuchet MS",sans-serif;color:var(--ink);background:linear-gradient(var(--sky1),var(--sky2));
@@ -22,11 +22,21 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;paddin
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 #stage{flex:1;min-height:0;position:relative;overflow:hidden;margin-top:env(safe-area-inset-top)}
-#mute{position:absolute;right:10px;top:8px;z-index:30;font-size:26px;width:48px;height:48px;border-radius:50%;background:var(--card)}
-#count{position:absolute;left:12px;top:10px;z-index:30;font-size:26px;background:var(--card);border-radius:24px;padding:6px 14px;display:none}
+#mute{position:absolute;right:10px;top:8px;z-index:30;font-size:calc(26px*var(--s));width:calc(48px*var(--s));height:calc(48px*var(--s));border-radius:50%;background:var(--card)}
+#count{position:absolute;left:12px;top:10px;z-index:30;font-size:calc(26px*var(--s));background:var(--card);border-radius:24px;padding:6px 14px;display:none}
 #tabs{display:flex;gap:5px;padding:8px 8px calc(10px + env(safe-area-inset-bottom));background:rgba(255,255,255,.55)}
-#tabs button{flex:1;min-width:0;font-size:26px;height:60px;border-radius:18px;background:var(--card);transition:transform .15s}
+#tabs button{flex:1;min-width:0;font-size:calc(26px*var(--s));height:calc(60px*var(--s));border-radius:18px;background:var(--card);transition:transform .15s}
 #tabs button.on{background:#fff;box-shadow:0 0 0 4px var(--pink);transform:translateY(-4px)}
+/* sideways: the picture tabs move to a rail on the left so the game gets the full height */
+body.land{flex-direction:row-reverse}
+body.land #stage{margin-top:0}
+body.land #tabs{flex-direction:column;width:calc(70px*var(--s));padding:8px 6px calc(46px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left))}
+body.land #tabs button{height:auto;min-height:0}
+body.land #tabs button.on{transform:translateX(4px)}
+body.land .treats{left:52%;right:3%;top:0;bottom:0;align-items:center;gap:5%}
+body.land .treat{width:30%}
+body.land .rows{left:50%;right:1%;bottom:auto;top:50%;transform:translateY(-50%)}
+body.land .sw{width:14.5%}
 .uni{position:absolute;pointer-events:none}
 .uni svg{display:block;width:100%;height:auto;overflow:visible}
 .hop{animation:hop .5s ease-out}
@@ -41,30 +51,30 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;paddin
 .bubble{position:absolute;background:#fff;border-radius:50%;display:flex;align-items:center;justify-content:center;box-shadow:0 4px 0 rgba(74,58,107,.12);animation:bob 2s ease-in-out infinite}
 .bubble::after{content:"";position:absolute;left:8%;bottom:-6%;width:22%;height:22%;background:#fff;border-radius:50%}
 .treats{position:absolute;left:0;right:0;bottom:4%;display:flex;justify-content:center;gap:4%}
-.treat{width:27%;max-width:130px;aspect-ratio:1;border-radius:26px;background:var(--card);box-shadow:0 5px 0 rgba(74,58,107,.15);display:flex;align-items:center;justify-content:center}
+.treat{width:27%;max-width:calc(130px*var(--s));aspect-ratio:1;border-radius:26px;background:var(--card);box-shadow:0 5px 0 rgba(74,58,107,.15);display:flex;align-items:center;justify-content:center}
 .treat:active{transform:translateY(3px)}
 .flyer{position:absolute;z-index:20;pointer-events:none;transition:all .45s ease-in}
 /* dress */
-.rows{position:absolute;left:0;right:0;bottom:2%;display:flex;flex-direction:column;gap:8px;padding:0 8px}
+.rows{position:absolute;left:0;right:0;bottom:2%;display:flex;flex-direction:column;gap:calc(8px*var(--s));padding:0 8px}
 .rowx{display:flex;gap:8px;justify-content:center}
-.sw{width:13.5%;max-width:60px;aspect-ratio:1;border-radius:50%;border:4px solid #fff;box-shadow:0 3px 0 rgba(74,58,107,.18);font-size:26px;display:flex;align-items:center;justify-content:center;background:var(--card)}
+.sw{width:13.5%;max-width:calc(60px*var(--s));aspect-ratio:1;border-radius:50%;border:4px solid #fff;box-shadow:0 3px 0 rgba(74,58,107,.18);font-size:calc(26px*var(--s));display:flex;align-items:center;justify-content:center;background:var(--card)}
 .sw.on{box-shadow:0 0 0 4px var(--pink)}
 /* hide */
 .spot{position:absolute;display:flex;align-items:flex-end;justify-content:center;z-index:5;line-height:1}
 /* paint */
 #pc{position:absolute;inset:0;width:100%;height:100%}
-.tool{position:absolute;left:10px;bottom:10px;z-index:30;font-size:30px;width:60px;height:60px;border-radius:50%;background:var(--card)}
+.tool{position:absolute;left:10px;bottom:10px;z-index:30;font-size:calc(30px*var(--s));width:calc(60px*var(--s));height:calc(60px*var(--s));border-radius:50%;background:var(--card)}
 /* letter bubbles */
 .bub{position:absolute;left:0;top:0;border-radius:50%;display:flex;align-items:center;justify-content:center;font-weight:800;color:var(--ink);z-index:4;
  background:radial-gradient(circle at 32% 28%,#fff 0 9%,rgba(255,255,255,.55) 10% 20%,var(--c) 62%);box-shadow:inset -6px -8px 14px rgba(74,58,107,.14),inset 0 0 0 2px rgba(255,255,255,.8),0 4px 10px rgba(74,58,107,.12);will-change:transform}
 .bub span{display:block;pointer-events:none}
-.target{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:30;background:#fff;border-radius:22px;padding:2px 20px;font-size:54px;font-weight:800;line-height:1.15;box-shadow:0 4px 0 rgba(74,58,107,.14);display:flex;align-items:center;gap:8px;color:var(--ink)}
-.target i{font-size:20px;font-style:normal}
+.target{position:absolute;left:50%;top:8px;transform:translateX(-50%);z-index:30;background:#fff;border-radius:22px;padding:2px 20px;font-size:calc(54px*var(--s));font-weight:800;line-height:1.15;box-shadow:0 4px 0 rgba(74,58,107,.14);display:flex;align-items:center;gap:8px;color:var(--ink)}
+.target i{font-size:calc(20px*var(--s));font-style:normal}
 /* hop + catch */
 .world{position:absolute;left:0;top:0;bottom:0;width:100%;will-change:transform}
 .cloud{position:absolute;line-height:1}
 .fall{position:absolute;line-height:1;pointer-events:none}
-.hand{position:absolute;left:50%;bottom:8%;font-size:54px;margin-left:-27px;animation:bob 1s ease-in-out infinite;pointer-events:none;z-index:28}
+.hand{position:absolute;left:50%;bottom:8%;font-size:calc(54px*var(--s));margin-left:calc(-27px*var(--s));animation:bob 1s ease-in-out infinite;pointer-events:none;z-index:28}
 </style>
 </head>
 <body>
@@ -73,7 +83,7 @@ button{font:inherit;color:inherit;cursor:pointer;border:0;background:none;paddin
 <script>
 (function(){
 var stage=document.getElementById('stage'), tabsEl=document.getElementById('tabs');
-var cur=null, muted=false, ac=null;
+var cur=null, muted=false, ac=null, S=1, land=false;
 var calm=window.matchMedia&&window.matchMedia('(prefers-reduced-motion:reduce)').matches;
 function rnd(a){return a[Math.floor(Math.random()*a.length)]}
 function mk(tag,cls,html){var e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e}
@@ -180,15 +190,16 @@ function uni(w){var e=mk('div','uni',uniSVG());e.style.width=w+'px';return e}
 /* ---------- 1. feed ---------- */
 var FOOD=[['🍎','an apple'],['🍌','a banana'],['🍓','a strawberry'],['🥕','a carrot'],['🍇','grapes'],['🧁','a cupcake'],['🍪','a cookie'],['🍉','watermelon'],['🍊','an orange'],['🍐','a pear'],['🍒','cherries'],['🌽','corn']];
 function feed(){
-  var W=stage.clientWidth,H=stage.clientHeight,uw=Math.min(W*.6,H*.42),fed=0,want,lock=false;
-  var u=uni(uw);u.style.left=(W*.5-uw*.62)+'px';u.style.top=(H*.2)+'px';stage.appendChild(u);
-  var bs=uw*.5,bub=mk('div','bubble');bub.style.cssText='width:'+bs+'px;height:'+bs+'px;left:'+(W*.5+uw*.12)+'px;top:'+(H*.2-bs*.55)+'px;font-size:'+(bs*.6)+'px';stage.appendChild(bub);
+  var W=stage.clientWidth,H=stage.clientHeight,uw=land?Math.min(W*.34,H*.6):Math.min(W*.6,H*.42),fed=0,want,lock=false;
+  var ux=land?W*.27-uw*.5:W*.5-uw*.62,uy=land?H*.5-uw*.35:H*.2;
+  var u=uni(uw);u.style.left=ux+'px';u.style.top=uy+'px';stage.appendChild(u);
+  var bs=uw*.5,bub=mk('div','bubble');bub.style.cssText='width:'+bs+'px;height:'+bs+'px;left:'+(ux+uw*.74)+'px;top:'+(uy-bs*.55)+'px;font-size:'+(bs*.6)+'px';stage.appendChild(bub);
   var tr=mk('div','treats');stage.appendChild(tr);
   function round(first){
     var pool=FOOD.slice().sort(function(){return Math.random()-.5}).slice(0,3);
     want=rnd(pool);bub.textContent=want[0];tr.innerHTML='';lock=false;
     pool.forEach(function(f){
-      var b=mk('button','treat',f[0]);b.style.fontSize=Math.min(W*.16,76)+'px';
+      var b=mk('button','treat',f[0]);b.style.fontSize=(land?Math.min(W*.085,H*.2,76*S):Math.min(W*.16,76*S))+'px';
       b.onclick=function(){
         if(lock)return;
         if(f!==want){snd.boop();fx(b,'wig');say('Try again');return}
@@ -213,7 +224,7 @@ function feed(){
 
 /* ---------- 2. star catcher ---------- */
 function catcher(){
-  var W=stage.clientWidth,H=stage.clientHeight,uw=Math.min(W*.34,150),x=W/2,items=[],n=0,last=0,spawn=0;
+  var W=stage.clientWidth,H=stage.clientHeight,uw=Math.min(W*.34,150*S,H*.42),x=W/2,items=[],n=0,last=0,spawn=0;
   var u=uni(uw);u.style.top=(H-uw*1.02)+'px';stage.appendChild(u);
   var c=counter('⭐');
   var hand=mk('div','hand','👆');stage.appendChild(hand);
@@ -223,7 +234,7 @@ function catcher(){
     var dt=Math.min(40,t-(last||t));last=t;
     u.style.left=(x-uw/2)+'px';
     spawn-=dt;
-    if(spawn<=0){spawn=900+Math.random()*500;var e=mk('div','fall',rnd(['⭐','🌟','🌈','💎','💖','🍭']));var sz=40+Math.random()*14;
+    if(spawn<=0){spawn=900+Math.random()*500;var e=mk('div','fall',rnd(['⭐','🌟','🌈','💎','💖','🍭']));var sz=(40+Math.random()*14)*S;
       e.style.fontSize=sz+'px';var it={e:e,x:20+Math.random()*(W-60),y:-50,v:.12+Math.random()*.07,s:sz};stage.appendChild(e);items.push(it)}
     for(var i=items.length-1;i>=0;i--){
       var it=items[i];it.y+=it.v*dt;it.e.style.transform='translate('+it.x+'px,'+it.y+'px)';
@@ -241,8 +252,8 @@ function catcher(){
 
 /* ---------- 3. dress up ---------- */
 function dress(){
-  var W=stage.clientWidth,H=stage.clientHeight,uw=Math.min(W*.72,H*.46);
-  var u=uni(uw);u.style.left=(W-uw)/2+'px';u.style.top=H*.06+'px';stage.appendChild(u);
+  var W=stage.clientWidth,H=stage.clientHeight,uw=land?Math.min(W*.44,H*.85):Math.min(W*.72,H*.46);
+  var u=uni(uw);u.style.left=(land?W*.25-uw/2:(W-uw)/2)+'px';u.style.top=(land?(H-uw)/2:H*.06)+'px';stage.appendChild(u);
   var rows=mk('div','rows');stage.appendChild(rows);
   function redraw(what){u.innerHTML=uniSVG();put('uni.look',look);fx(u,'hop');snd.pop();var r=u.getBoundingClientRect(),sr=stage.getBoundingClientRect();sparkle(r.left-sr.left+r.width/2,r.top-sr.top+r.height/2,6);if(what)say(what);build()}
   var BODY=[['#ffffff','White'],['#ffd1e8','Pink'],['#d9c7ff','Purple'],['#bfeaff','Blue'],['#c9f5d3','Green'],['#fff3b0','Yellow']];
@@ -262,7 +273,7 @@ function dress(){
 
 /* ---------- 4. hide and seek ---------- */
 function hide(){
-  var W=stage.clientWidth,H=stage.clientHeight,cols=2,rowsN=3,cw=W/cols,ch=(H-50)/rowsN,sz=Math.min(cw*.62,ch*.7),at=-1,lock=false;
+  var W=stage.clientWidth,H=stage.clientHeight,cols=land?3:2,rowsN=land?2:3,cw=W/cols,ch=(H-50)/rowsN,sz=Math.min(cw*.62,ch*.7),at=-1,lock=false;
   var THINGS=['🌳','☁️','🏰','🍄','🌷','🎁','🪨','🌵','🏠','🌲'],spots=[];
   var pick=THINGS.slice().sort(function(){return Math.random()-.5}).slice(0,6);
   var u=uni(sz*.75);u.style.zIndex=3;u.style.transition='transform .35s';stage.appendChild(u);
@@ -292,10 +303,10 @@ function hide(){
 function paint(){
   var W=stage.clientWidth,H=stage.clientHeight,d=window.devicePixelRatio||1,cv=mk('canvas');cv.id='pc';cv.width=W*d;cv.height=H*d;stage.appendChild(cv);
   var x=cv.getContext('2d');x.scale(d,d);x.lineCap='round';
-  var uw=Math.min(W*.26,110),u=uni(uw);u.style.left=(W/2-uw/2)+'px';u.style.top=(H/2-uw/2)+'px';u.style.zIndex=5;stage.appendChild(u);
+  var uw=Math.min(W*.26,110*S),u=uni(uw);u.style.left=(W/2-uw/2)+'px';u.style.top=(H/2-uw/2)+'px';u.style.zIndex=5;stage.appendChild(u);
   var clr=mk('button','tool','🧽');clr.onclick=function(){x.clearRect(0,0,W,H);snd.pop()};stage.appendChild(clr);
   var hand=mk('div','hand','👆');stage.appendChild(hand);
-  var last=null,dist=0,bw=7;
+  var last=null,dist=0,bw=7*S;
   function pos(e){var r=stage.getBoundingClientRect();return{x:e.clientX-r.left,y:e.clientY-r.top}}
   cv.onpointerdown=function(e){last=pos(e);if(hand){stage.removeChild(hand);hand=null}snd.pop()};
   cv.onpointermove=function(e){
@@ -313,7 +324,7 @@ function paint(){
 
 /* ---------- 6. cloud hopper ---------- */
 function hopper(){
-  var W=stage.clientWidth,H=stage.clientHeight,uw=Math.min(W*.3,130),gap=Math.max(150,W*.44),world=mk('div','world');stage.appendChild(world);
+  var W=stage.clientWidth,H=stage.clientHeight,uw=Math.min(W*.3,130*S,H*.4),gap=Math.max(150,W*.44),world=mk('div','world');stage.appendChild(world);
   var clouds=[],i=0,n=0,jump=null,c=counter('⭐'),u=uni(uw);u.style.zIndex=5;world.appendChild(u);
   var hand=mk('div','hand','👆');stage.appendChild(hand);
   function add(){
@@ -358,7 +369,7 @@ function bubbles(){
   var tog=mk('button','tool',lower?'abc':'ABC');tog.style.fontSize='18px';tog.style.fontWeight='800';
   tog.onclick=function(){lower=!lower;put('uni.lower',lower);tog.textContent=lower?'abc':'ABC';list.forEach(function(b){b.e.firstChild.textContent=show(b.l)});card.innerHTML=show(target)+'<i>🔊</i>';snd.pop()};
   stage.appendChild(tog);
-  var uw=Math.min(W*.24,100),u=uni(uw);u.style.left=(W-uw-8)+'px';u.style.top=(H-uw-4)+'px';u.style.zIndex=1;stage.appendChild(u);
+  var uw=Math.min(W*.24,100*S),u=uni(uw);u.style.left=(W-uw-8)+'px';u.style.top=(H-uw-4)+'px';u.style.zIndex=1;stage.appendChild(u);
   function show(l){return lower?l.toLowerCase():l}
   function ask(){say('Pop the letter '+target)}
   function next(){
@@ -367,7 +378,7 @@ function bubbles(){
   }
   function add(){
     var has=list.some(function(b){return b.l===target}),l=(!has||Math.random()<.35)?target:String.fromCharCode(65+Math.floor(Math.random()*26));
-    var sz=Math.min(96,Math.max(70,W*.22))*(.88+Math.random()*.24),e=mk('div','bub','<span>'+show(l)+'</span>');
+    var sz=Math.min(96*S,Math.max(70,W*.22))*(.88+Math.random()*.24),e=mk('div','bub','<span>'+show(l)+'</span>');
     e.style.cssText='width:'+sz+'px;height:'+sz+'px;font-size:'+(sz*.5)+'px;--c:'+rnd(HUES);
     var b={e:e,l:l,s:sz,x:6+Math.random()*(W-sz-12),y:H+10,v:.045+Math.random()*.035,ph:Math.random()*6};
     e.onpointerdown=function(ev){ev.stopPropagation();pop(b)};
@@ -403,6 +414,9 @@ function open(k){
   if(raf)cancelAnimationFrame(raf);raf=0;timers.forEach(clearTimeout);timers=[];
   try{window.speechSynthesis&&window.speechSynthesis.cancel()}catch(e){}
   stage.onpointerdown=stage.onpointermove=null;stage.innerHTML='';
+  // size everything for this screen: bigger on tablets, a side rail of tabs when held sideways
+  var iw=window.innerWidth,ih=window.innerHeight;land=iw>ih*1.15;S=Math.max(1,Math.min(2.4,Math.min(iw,ih)/400));
+  document.body.classList.toggle('land',land);document.body.style.setProperty('--s',S);
   var m=mk('button',null,muted?'🔇':'🔊');m.id='mute';m.onclick=function(e){e.stopPropagation();muted=!muted;put('uni.mute',muted);m.textContent=muted?'🔇':'🔊';if(muted)try{window.speechSynthesis.cancel()}catch(x){}};
   m.onpointerdown=function(e){e.stopPropagation()};stage.appendChild(m);
   cur=k;put('uni.tab',k);
