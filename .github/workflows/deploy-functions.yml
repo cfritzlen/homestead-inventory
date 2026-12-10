@@ -7,7 +7,7 @@ name: Deploy Supabase functions
 on:
   push:
     branches: [main]
-    paths: ['supabase/functions/**']
+    paths: ['supabase/functions/**', '.github/workflows/deploy-functions.yml']
   workflow_dispatch:
 
 jobs:
@@ -22,13 +22,13 @@ jobs:
         with:
           version: latest
       # Public functions (tenants open private links without an account)
-      - run: supabase functions deploy lease-sign --project-ref $PROJECT_REF --no-verify-jwt --use-api
-      - run: supabase functions deploy borough-sign --project-ref $PROJECT_REF --no-verify-jwt --use-api
-      - run: supabase functions deploy google-oauth-exchange --project-ref $PROJECT_REF --no-verify-jwt --use-api
+      - run: supabase functions deploy lease-sign --project-ref $PROJECT_REF --no-verify-jwt --use-api --yes
+      - run: supabase functions deploy borough-sign --project-ref $PROJECT_REF --no-verify-jwt --use-api --yes
+      - run: supabase functions deploy google-oauth-exchange --project-ref $PROJECT_REF --no-verify-jwt --use-api --yes
       # The kiosk calls this before it is signed in (it checks the phone's session itself)
-      - run: supabase functions deploy device-pair --project-ref $PROJECT_REF --no-verify-jwt --use-api
+      - run: supabase functions deploy device-pair --project-ref $PROJECT_REF --no-verify-jwt --use-api --yes
       # Signed-in / cron functions
       - run: |
           for f in ai-extract calendar-pull device-login gmail-ingest invite-user push-to-calendar zelle-ingest; do
-            supabase functions deploy $f --project-ref $PROJECT_REF --use-api
+            supabase functions deploy $f --project-ref $PROJECT_REF --use-api --yes
           done
