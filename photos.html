@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- AUTH_GATE -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/auth.js"></script>
+<script>Auth.requireAuth();</script>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Photos</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>📷</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* A picture book: one big photo, swipe or tap the big arrows. Grown-up controls hide behind a held button. */
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; }
+  body { font-family: 'Fredoka', sans-serif; background: #16303B; color: #fff; touch-action: none; user-select: none; -webkit-user-select: none; }
+  #stage { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; }
+  #photo { max-width: 100%; max-height: 100%; object-fit: contain; display: none; -webkit-user-drag: none; pointer-events: none; }
+  #photo.in { animation: fadein .25s ease-out; }
+  @keyframes fadein { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+  #msg { text-align: center; padding: 24px; font-size: 20px; color: #CFE8F3; line-height: 1.4; }
+  #msg b { display: block; font-size: 64px; margin-bottom: 8px; }
+  .nav { position: fixed; top: 50%; transform: translateY(-50%); width: 64px; height: 96px; border: none; border-radius: 18px; background: rgba(255,255,255,.22); color: #fff; font-size: 40px; font-family: inherit; display: none; }
+  .nav:active { background: rgba(255,255,255,.45); }
+  #prev { left: 8px; } #next { right: 8px; }
+  .chip { position: fixed; top: calc(10px + env(safe-area-inset-top)); padding: 8px 14px; border: none; border-radius: 12px; background: rgba(0,0,0,.4); color: #fff; font: 600 15px 'Fredoka', sans-serif; text-decoration: none; }
+  #back { left: 10px; }
+  #count { left: 50%; transform: translateX(-50%); display: none; }
+  #grown { right: 10px; overflow: hidden; }
+  #grown i { position: absolute; left: 0; bottom: 0; height: 4px; width: 0; background: #F5B731; }
+  #grown.hold i { width: 100%; transition: width .9s linear; }
+  #panel { position: fixed; inset: 0; background: rgba(10,25,32,.94); display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 24px; text-align: center; touch-action: auto; }
+  #panel.on { display: flex; }
+  #panel h2 { font-size: 26px; }
+  #panel p { color: #CFE8F3; font-size: 16px; min-height: 22px; max-width: 420px; }
+  #panel button, #panel label { display: block; width: min(100%, 340px); padding: 16px; border: none; border-radius: 16px; font: 700 19px 'Fredoka', sans-serif; cursor: pointer; }
+  #add { background: #5CBF6A; color: #0F2A14; }
+  #del { background: #E5484D; color: #fff; }
+  #del:disabled { opacity: .35; }
+  #close { background: #3A5560; color: #fff; }
+  #files { display: none; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <img id="photo" alt="">
+  <div id="msg"><b>📷</b>Opening the photo album…</div>
+</div>
+<button class="nav" id="prev" aria-label="Previous photo">◀</button>
+<button class="nav" id="next" aria-label="Next photo">▶</button>
+<a class="chip" id="back" href="kids-hub.html">← Kids Hub</a>
+<div class="chip" id="count"></div>
+<button class="chip" id="grown">Grown-ups: hold<i></i></button>
+
+<div id="panel">
+  <h2>Photo album</h2>
+  <p id="pmsg"></p>
+  <label id="add" for="files">＋ Add photos</label>
+  <input type="file" id="files" accept="image/*" multiple>
+  <button id="del">Delete the photo showing</button>
+  <button id="close">Back to the photos</button>
+</div>
+
+<script>
+(function () {
+  var BUCKET = 'photos', MAX = 1600;
+  var $ = function (id) { return document.getElementById(id); };
+  var img = $('photo'), msg = $('msg'), folder = null, list = [], at = 0, urls = {}, busy = false;
+
+  function note(html) { msg.innerHTML = html; msg.style.display = ''; img.style.display = 'none'; }
+  function store() { return Auth.client.storage.from(BUCKET); }
+
+  // ---- loading ----
+  async function init() {
+    try {
+      await Auth.ready;
+      var r = await Auth.client.rpc('my_household_ids');
+      folder = r.data && r.data[0];
+      if (!folder) throw new Error('no family');
+      await refresh();
+    } catch (e) {
+      note('<b>📷</b>Could not open the album. Check the connection and try again.');
+    }
+  }
+
+  async function refresh(keepName) {
+    var l = await store().list(folder, { limit: 1000, sortBy: { column: 'name', order: 'asc' } });
+    if (l.error) throw l.error;
+    list = (l.data || []).filter(function (f) { return /\.jpe?g$/i.test(f.name); }).map(function (f) { return f.name; });
+    list.reverse();                                   // newest first (names start with the upload time)
+    var i = keepName ? list.indexOf(keepName) : -1;
+    at = i >= 0 ? i : Math.min(at, Math.max(0, list.length - 1));
+    show(0);
+  }
+
+  async function url(name) {
+    if (urls[name]) return urls[name];
+    var key = '/__photos/' + folder + '/' + name, cache = null, blob = null;
+    try { cache = await caches.open('photos-v1'); var hit = await cache.match(key); if (hit) blob = await hit.blob(); } catch (e) {}
+    if (!blob) {
+      var d = await store().download(folder + '/' + name);
+      if (d.error || !d.data) throw d.error || new Error('download failed');
+      blob = d.data;
+      try { if (cache) await cache.put(key, new Response(blob, { headers: { 'Content-Type': 'image/jpeg' } })); } catch (e) {}
+    }
+    return (urls[name] = URL.createObjectURL(blob));
+  }
+
+  // ---- flipping ----
+  function show(step) {
+    var n = list.length, many = n > 1;
+    $('prev').style.display = $('next').style.display = many ? 'block' : 'none';
+    $('count').style.display = n ? 'block' : 'none';
+    $('del').disabled = !n;
+    if (!n) { note('<b>📷</b>No photos yet.<br>A grown-up can hold the button up top to add some.'); return; }
+    at = (at + step + n) % n;
+    var name = list[at];
+    $('count').textContent = (at + 1) + ' / ' + n;
+    url(name).then(function (u) {
+      if (list[at] !== name) return;                  // flipped on while it loaded
+      msg.style.display = 'none'; img.style.display = 'block';
+      img.classList.remove('in'); void img.offsetWidth; img.classList.add('in');
+      img.src = u;
+      // get the neighbours ready so the next flip is instant
+      if (many) { url(list[(at + 1) % n]).catch(function () {}); url(list[(at - 1 + n) % n]).catch(function () {}); }
+    }, function () {
+      if (list[at] === name) note('<b>📷</b>This photo would not load.');
+    });
+  }
+  $('prev').onclick = function () { show(-1); };
+  $('next').onclick = function () { show(1); };
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'ArrowLeft') show(-1);
+    if (e.key === 'ArrowRight' || e.key === ' ') show(1);
+  });
+  // swipe anywhere on the photo
+  var sx = null, sy = 0;
+  $('stage').addEventListener('pointerdown', function (e) { sx = e.clientX; sy = e.clientY; });
+  $('stage').addEventListener('pointerup', function (e) {
+    if (sx === null) return;
+    var dx = e.clientX - sx, dy = e.clientY - sy; sx = null;
+    if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy)) show(dx < 0 ? 1 : -1);
+  });
+  $('stage').addEventListener('pointercancel', function () { sx = null; });
+
+  // ---- grown-ups: hold the button for a second ----
+  var holdTimer = null, g = $('grown');
+  function holdEnd() { clearTimeout(holdTimer); holdTimer = null; g.classList.remove('hold'); }
+  g.addEventListener('pointerdown', function () {
+    g.classList.add('hold');
+    holdTimer = setTimeout(function () { holdEnd(); $('pmsg').textContent = list.length + (list.length === 1 ? ' photo' : ' photos') + ' in the album.'; $('panel').classList.add('on'); }, 900);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { g.addEventListener(ev, holdEnd); });
+  g.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  $('close').onclick = function () { if (!busy) $('panel').classList.remove('on'); };
+
+  // Shrink a photo to a sensible size (and a plain JPEG) before it goes up.
+  async function shrink(file) {
+    var bmp;
+    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch (e) {
+      bmp = await new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('unreadable')); }; im.src = URL.createObjectURL(file); });
+    }
+    var w = bmp.width, h = bmp.height, k = Math.min(1, MAX / Math.max(w, h));
+    var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise(function (res, rej) { c.toBlob(function (b) { b ? res(b) : rej(new Error('unreadable')); }, 'image/jpeg', 0.85); });
+  }
+
+  $('files').onchange = async function () {
+    var files = Array.prototype.slice.call(this.files || []); this.value = '';
+    if (!files.length || busy || !folder) return;
+    busy = true;
+    var ok = 0, bad = 0, firstErr = '', last = null;
+    for (var i = 0; i < files.length; i++) {
+      $('pmsg').textContent = 'Adding photo ' + (i + 1) + ' of ' + files.length + '…';
+      try {
+        var blob = await shrink(files[i]);
+        var name = String(Date.now()).padStart(15, '0') + '-' + Math.random().toString(36).slice(2, 8) + '.jpg';
+        var r = await store().upload(folder + '/' + name, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+        if (r.error) throw r.error;
+        urls[name] = URL.createObjectURL(blob); ok++; last = name;
+      } catch (e) {
+        bad++; if (!firstErr) firstErr = /bucket/i.test(e.message || '') ? 'The photo storage is not set up yet (run migration 031 in Supabase).' : (e.message === 'unreadable' ? 'That file is not a photo this device can read.' : (e.message || ''));
+      }
+    }
+    try { await refresh(last); } catch (e) {}
+    busy = false;
+    $('pmsg').textContent = ok + (ok === 1 ? ' photo added.' : ' photos added.') + (bad ? ' ' + bad + ' did not work. ' + firstErr : '');
+  };
+
+  var armed = false;
+  $('del').onclick = async function () {
+    if (busy || !list.length) return;
+    if (!armed) { armed = true; this.textContent = 'Tap again to delete it'; setTimeout(function () { armed = false; $('del').textContent = 'Delete the photo showing'; }, 4000); return; }
+    armed = false; this.textContent = 'Delete the photo showing'; busy = true;
+    var name = list[at];
+    try {
+      var r = await store().remove([folder + '/' + name]);
+      if (r.error) throw r.error;
+      try { var c = await caches.open('photos-v1'); await c.delete('/__photos/' + folder + '/' + name); } catch (e) {}
+      delete urls[name];
+      await refresh();
+      $('pmsg').textContent = 'Deleted. ' + list.length + (list.length === 1 ? ' photo' : ' photos') + ' left.';
+    } catch (e) { $('pmsg').textContent = 'Could not delete. ' + (e.message || ''); }
+    busy = false;
+  };
+
+  init();
+})();
+</script>
+</body>
+</html>
