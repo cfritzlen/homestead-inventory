@@ -704,7 +704,7 @@ $('rBtn').onclick=function(){
   if(rBusy)return;
   if(!rTake){
     rBusy=true;Voice.stop();
-    Voice.record().then(function(t){rTake=t;rBusy=false;rDraw('Listening… say “'+WORDS[rI]+'”')},function(){rBusy=false;rDraw('Could not use the microphone. Allow it for this page and try again.')});
+    Voice.record().then(function(t){rTake=t;rBusy=false;rDraw('Listening… say “'+WORDS[rI]+'”')},function(e){rBusy=false;var n=e&&e.name||'';rDraw(n==='NotFoundError'||n==='OverconstrainedError'?'No microphone was found on this device.':n==='NotAllowedError'||n==='SecurityError'?'The microphone is blocked for this page. Allow it in the browser’s site settings, then try again.':n==='NotReadableError'||n==='AbortError'?'The microphone is busy or switched off.':'Could not use the microphone.'+(n?' ('+n+')':''))});
     return;
   }
   var t=rTake,k=rKey(WORDS[rI]);rTake=null;rBusy=true;rDraw('Saving…');
