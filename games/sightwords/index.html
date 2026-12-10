@@ -7,6 +7,8 @@
 <script src="../../assets/auth.js"></script>
 <script src="../../assets/game-sync.js"></script>
 <script>GameSync.start('sightwords', ['sightwords.v1'], '../../kids-hub.html#games');</script>
+<script src="../../assets/voice.js"></script>
+<script>Voice.start('sightwords', ['it','in','up','can','big','jump','at']);</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#1b1d2a">
 <title>Sight Word Quest</title>
@@ -168,6 +170,22 @@ body.land .fnav span{position:absolute;left:0;right:0;bottom:0;text-align:center
 #grown{background:var(--bg);justify-content:flex-start;overflow:auto;touch-action:pan-y;text-align:left;align-items:stretch}
 #grown h2{margin:8px 0 4px;font-size:24px}
 #grown p{margin:0 0 10px;color:var(--dim);font-size:15px}
+#rec{background:var(--bg);justify-content:flex-start;overflow:auto;touch-action:pan-y;align-items:stretch}
+#rec h2{margin:8px 0 4px;font-size:24px;text-align:left}
+#rec p{margin:0 0 10px;color:var(--dim);font-size:15px;text-align:left}
+#rWord{font-size:64px;font-weight:700;background:#f4f1e6;color:#1b1d2a;border-radius:18px;padding:14px 10px;margin:4px 0 12px}
+#rBtn{font-size:22px;font-weight:700;padding:18px;border-radius:18px;background:#e5484d;color:#fff;margin-bottom:10px}
+#rBtn.live{background:#fff;color:#e5484d;animation:recpulse 1s infinite}
+@keyframes recpulse{50%{opacity:.6}}
+#rMsg{min-height:22px;margin:0 0 8px!important;text-align:center!important}
+.rrow{display:flex;gap:8px;margin-bottom:14px}
+.rrow button{flex:1;background:#3a4060;border-radius:12px;padding:12px 6px;font-weight:700;font-size:16px}
+.rrow button:disabled{opacity:.35}
+.rrow #rNext{background:var(--lime);color:#14210a}
+#rl{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
+#rl button{background:var(--bg2);border-radius:8px;padding:4px 10px;font-size:17px;color:var(--dim)}
+#rl button.ok{background:var(--lime);color:#14210a}
+#rl button.cur{box-shadow:0 0 0 3px #fff}
 #wl{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 16px}
 #wl span{background:var(--bg2);border-radius:8px;padding:2px 10px;font-size:17px;color:var(--dim)}
 #wl span.act{color:var(--ink);box-shadow:inset 0 0 0 2px #56608a}
@@ -193,12 +211,25 @@ body.land .fnav span{position:absolute;left:0;right:0;bottom:0;text-align:center
   <button id="go" aria-label="Play">▶</button>
 </div>
 
+<div class="veil" id="rec">
+  <h2>Record your voice</h2>
+  <p id="rSum"></p>
+  <div id="rWord"></div>
+  <button id="rBtn">● Record</button>
+  <p id="rMsg"></p>
+  <div class="rrow"><button id="rPlay">▶ Listen</button><button id="rDel">Delete</button><button id="rNext">Next ➜</button></div>
+  <p>Green words are done. Tap any word to jump to it.</p>
+  <div id="rl"></div>
+  <button id="rClose">Done</button>
+</div>
+
 <div class="veil" id="grown">
   <h2>For grown-ups</h2>
   <p id="gSum"></p>
   <div id="wl"></div>
   <div class="row"><span>Show the word on screen. Turn on if there is no sound.</span><button id="gShow">Off</button></div>
   <div class="row"><span>Sound effects and voice</span><button id="gMute">On</button></div>
+  <div class="row"><span>Say the words in your own voice</span><button id="gRec">Record</button></div>
   <div class="row"><span>Start over from the first words</span><button id="gReset">Reset</button></div>
   <button id="gClose">Back to the game</button>
 </div>
@@ -274,8 +305,17 @@ function say(t){
   if(ctts){try{ctts.speak(t,{rate:.85,language:'en'}).catch(function(e){if(e&&(e.code==='not_granted'||e.code==='unavailable')){ctts=null;synth(t)}})}catch(e){synth(t)}}
   else synth(t);
 }
-function ask(t,text){target=t;spoken=text||('Find the word. '+t+'.');var hw=$('hw');hw.textContent=t;hw.style.fontSize=t.length>8?'17px':'';say(spoken)}
-$('hear').onclick=function(){if(spoken)say(spoken)};
+// A word with a recording is said in the grown-up's own voice; anything else uses the built-in voice.
+var vk='';
+function sayW(w,text){
+  if(P.mute)return;
+  var k=String(w).toLowerCase(),fb=function(){say(text||(w+'!'))};
+  if(/\s/.test(k)||!window.Voice||!Voice.play(k,fb))fb();
+  else{try{window.speechSynthesis.cancel()}catch(e){}try{ctts&&ctts.stop()}catch(e){}}
+}
+function again(){if(vk)sayW(vk,spoken);else say(spoken)}
+function ask(t,text){vk=/\s/.test(t)?'':t;target=t;spoken=text||('Find the word. '+t+'.');var hw=$('hw');hw.textContent=t;hw.style.fontSize=t.length>8?'17px':'';again()}
+$('hear').onclick=function(){if(spoken)again()};
 function sparkle(x,y,n,set){
   if(calm)return;
   for(var i=0;i<(n||8);i++){var s=mk('div','spark',rnd(set||['✨','⭐','💥','🌟']));
@@ -314,14 +354,14 @@ function zapper(){
   }
   function tap(g){
     if(lock||g.dead)return;
-    if(g.w!==target){snd.boop();fx(g.e.firstChild,'wig');if(!wrong)miss(target);wrong++;T(function(){say(spoken)},450);
+    if(g.w!==target){snd.boop();fx(g.e.firstChild,'wig');if(!wrong)miss(target);wrong++;T(again,450);
       if(wrong>=2)germs.forEach(function(o){if(o.w===target)o.e.firstChild.classList.add('glow')});return}
     lock=true;g.dead=true;snd.zap();
     var cx=g.x+sz/2,cy=g.y+sz/2,pts=[[W/2,H]],n=6;
     for(var i=1;i<n;i++)pts.push([W/2+(cx-W/2)*i/n+(Math.random()-.5)*34,H+(cy-H)*i/n]);pts.push([cx,cy]);
     bolt.innerHTML='<polyline points="'+pts.join(' ')+'" fill="none" stroke="#fff36b" stroke-width="7" stroke-linejoin="round"/><polyline points="'+pts.join(' ')+'" fill="none" stroke="#fff" stroke-width="2.500"/>';
     T(function(){bolt.innerHTML=''},180);
-    g.e.classList.add('zap');sparkle(cx,cy,10);hit(target,wrong===0);say(target+'!');
+    g.e.classList.add('zap');sparkle(cx,cy,10);hit(target,wrong===0);sayW(target);
     // only the zapped germ leaves; a new one drops in from the top
     T(function(){if(g.e.parentNode)stage.removeChild(g.e);germs.splice(germs.indexOf(g),1);add(10+Math.random()*(W-sz-20),-sz,true)},350);
     T(next,1250);
@@ -386,7 +426,7 @@ function miner(){
     b.e.onclick=function(){
       if(b.chest){var m=mid(b);snd.yay();sparkle(m.x,m.y,12,['👑','✨','⭐','🪙']);loot('👑',m);P.stars+=3;$('count').textContent='⭐ '+P.stars;fresh(b);return}
       if(lock)return;
-      if(b.w!==target){snd.boop();fx(b.e,'wig');if(!wrong)miss(target);wrong++;T(function(){say(spoken)},450);
+      if(b.w!==target){snd.boop();fx(b.e,'wig');if(!wrong)miss(target);wrong++;T(again,450);
         if(wrong>=2)blocks.forEach(function(o){if(o.w===target)o.e.classList.add('glow')});return}
       lock=true;var m=mid(b),clean=wrong===0;
       var pk=mk('div','pick','⛏️');pk.style.left=(m.x+m.w*.1)+'px';pk.style.top=(m.y-m.h*.75)+'px';stage.appendChild(pk);tone(500,0,.05,'square',.08);
@@ -394,7 +434,7 @@ function miner(){
         if(pk.parentNode)stage.removeChild(pk);
         snd.crack();b.e.classList.remove('glow');b.e.classList.add('brk');rubble(m,b.c);
         var r=Math.random();loot(r<.4?'💎':r<.75?'🪙':r<.9?'💚':'🔮',m);
-        hit(target,clean);say(target+'!');inLayer++;
+        hit(target,clean);sayW(target);inLayer++;
       },calm?0:260);
       T(function(){
         if(inLayer>=6){deeper();return}
@@ -427,7 +467,7 @@ function bridge(){
       var b=mk('button','tile');b.textContent=w;
       b.onclick=function(){
         if(lock)return;
-        if(w!==ws[at]){snd.boop();fx(b,'wig');if(!wrong)miss(ws[at].toLowerCase()==='i'?'I':ws[at].toLowerCase());wrong++;T(function(){say(spoken)},450);
+        if(w!==ws[at]){snd.boop();fx(b,'wig');if(!wrong)miss(ws[at].toLowerCase()==='i'?'I':ws[at].toLowerCase());wrong++;T(again,450);
           if(wrong>=2)[].forEach.call(tiles.children,function(o){if(o.textContent===ws[at]&&!o.classList.contains('used'))o.classList.add('glow')});return}
         snd.plank();b.classList.add('used');[].forEach.call(tiles.children,function(o){o.classList.remove('glow')});
         slots[at].classList.add('in');slots[at].textContent=w+(at===ws.length-1?'.':'');
@@ -508,12 +548,12 @@ function speller(){
       var b=mk('button','ltile');b.textContent=ch;
       b.onclick=function(){
         if(lock)return;
-        if(ch!==word[at]){snd.boop();fx(b,'wig');if(clean){clean=false;miss(word)}wrong++;T(function(){say(spoken)},450);
+        if(ch!==word[at]){snd.boop();fx(b,'wig');if(clean){clean=false;miss(word)}wrong++;T(again,450);
           if(wrong>=2)[].some.call(tl.children,function(o){if(o.textContent===word[at]&&!o.classList.contains('used')){o.classList.add('glow');return true}});return}
         snd.plank();b.classList.add('used');[].forEach.call(tl.children,function(o){o.classList.remove('glow')});
         slots[at].textContent=ch;slots[at].classList.add('in');at++;wrong=0;
         if(at<word.length)return;
-        lock=true;hit(word,clean);say(word+'!');P.egg++;
+        lock=true;hit(word,clean);sayW(word);P.egg++;
         if(P.egg<3){save();nest.innerHTML=eggSVG(P.crit,P.egg);fx(nest,'wig');dots.children[P.egg-1].className='on';T(round,1500);return}
         P.egg=0;var id=P.crit;P.crit++;save();
         T(function(){nest.innerHTML=monsterSVG(id);fx(nest,'pop');party();say('You hatched '+critName(id)+'!');bb.textContent='📖 '+P.crit},700);
@@ -546,11 +586,11 @@ function bingo(){
       var c={w:w,m:false,e:mk('button','bcell')};c.e.textContent=w;c.e.style.fontSize=S*Math.min(30,110/Math.max(3,w.length)*1.1)+'px';
       c.e.onclick=function(){
         if(lock||c.m)return;
-        if(w!==target){snd.boop();fx(c.e,'wig');if(!wrong)miss(target);wrong++;T(function(){say(spoken)},450);
+        if(w!==target){snd.boop();fx(c.e,'wig');if(!wrong)miss(target);wrong++;T(again,450);
           if(wrong>=2)cells.forEach(function(o){if(o.w===target)o.e.classList.add('glow')});return}
         lock=true;c.m=true;c.e.classList.remove('glow');c.e.classList.add('got');snd.plank();hit(w,wrong===0);
         var line=LINES.filter(function(L){return L.every(function(i){return cells[i].m})})[0];
-        if(!line){say(w+'!');T(call,900);return}
+        if(!line){sayW(w);T(call,900);return}
         line.forEach(function(i){cells[i].e.classList.add('line')});
         var r=c.e.getBoundingClientRect(),sr=stage.getBoundingClientRect(),nr=pitch.querySelector('.net').getBoundingClientRect(),W=nr.width/.64,nx=nr.left-sr.left+nr.width/2,side=Math.random()<.5?-1:1;
         var ball=mk('div','ball','⚽');ball.style.left=(r.left-sr.left+r.width/2-22*S)+'px';ball.style.top=(r.top-sr.top)+'px';stage.appendChild(ball);void ball.offsetWidth;
@@ -583,7 +623,7 @@ function memory(){
       b.onclick=function(){
         if(b.classList.contains('ok'))return;
         if(!sel){snd.boop();fx(top,'wig');return}
-        if(w!==sel.w){snd.boop();fx(b,'wig');if(!sel.bad){sel.bad=true;miss(sel.w)}T(function(){say(spoken)},450);return}
+        if(w!==sel.w){snd.boop();fx(b,'wig');if(!sel.bad){sel.bad=true;miss(sel.w)}T(again,450);return}
         snd.plank();hit(w,!sel.bad);sel.ok=true;sel.e.classList.remove('sel');sel.e.classList.add('ok');b.classList.add('ok');
         sel.e.style.setProperty('--p',PAIR[done]);b.style.setProperty('--p',PAIR[done]);done++;sel=null;spoken='';
         if(done===4){T(party,300);T(round,2000)}
@@ -605,7 +645,7 @@ function flash(){
     card.querySelector('.fword').textContent=w;card.querySelector('.fword').style.fontSize=S*Math.min(96,300/Math.max(2,w.length)*1.1)*(land&&stage.clientHeight<380?.8:1)+'px';
     pos.textContent=(i+1)+' / '+list.length;target=w;spoken=w+'.';$('hw').textContent=w;if(d)fx(card,'pop');
   }
-  card.onclick=function(){say(spoken);fx(card.querySelector('.fcrit'),'wig')};
+  card.onclick=function(){again();fx(card.querySelector('.fcrit'),'wig')};
   prev.onclick=function(){snd.plank();show(-1)};nxt.onclick=function(){snd.plank();show(1)};
   show(0);
 }
@@ -641,8 +681,41 @@ $('gReset').onclick=function(){
   if(!armed){armed=true;$('gReset').textContent='Tap again to erase';return}
   P.w={};P.pool=6;P.stars=0;P.sent=0;P.loot={};P.depth=0;P.goals=0;P.fi=0;save();$('count').textContent='⭐ 0';grown();
 };
+/* record-your-voice screen */
+var rI=0,rTake=null,rBusy=false;
+function rKey(w){return w.toLowerCase()}
+function rDraw(msg){
+  var w=WORDS[rI],k=rKey(w),done=WORDS.filter(function(x){return Voice.has(rKey(x))}).length;
+  $('rSum').textContent=done+' of '+WORDS.length+' words recorded. Tap Record, say the word, tap Stop.';
+  $('rWord').textContent=w;$('rMsg').textContent=msg||(Voice.recorded(k)?'Recorded.':Voice.has(k)?'Already recorded. Record again to replace it.':'');
+  $('rBtn').textContent=rTake?'■ Stop':(Voice.has(k)?'● Record again':'● Record');$('rBtn').className=rTake?'live':'';
+  $('rPlay').disabled=!Voice.has(k);$('rDel').disabled=!Voice.recorded(k);
+  var rl=$('rl');rl.innerHTML='';
+  WORDS.forEach(function(x,i){var b=mk('button',(Voice.has(rKey(x))?'ok':'')+(i===rI?' cur':''));b.textContent=x;b.onclick=function(){if(rTake||rBusy)return;rI=i;rDraw()};rl.appendChild(b)});
+}
+function rNextTodo(){for(var n=1;n<=WORDS.length;n++){var i=(rI+n)%WORDS.length;if(!Voice.has(rKey(WORDS[i])))return i}return (rI+1)%WORDS.length}
+$('gRec').onclick=function(){
+  if(!Voice.canRecord()){$('gRec').textContent='No microphone here';return}
+  rI=0;if(Voice.has(rKey(WORDS[0])))rI=rNextTodo();
+  try{window.speechSynthesis.cancel()}catch(e){}
+  $('grown').classList.remove('on');$('rec').classList.add('on');rDraw();
+};
+$('rBtn').onclick=function(){
+  if(rBusy)return;
+  if(!rTake){
+    rBusy=true;Voice.stop();
+    Voice.record().then(function(t){rTake=t;rBusy=false;rDraw('Listening… say “'+WORDS[rI]+'”')},function(){rBusy=false;rDraw('Could not use the microphone. Allow it for this page and try again.')});
+    return;
+  }
+  var t=rTake,k=rKey(WORDS[rI]);rTake=null;rBusy=true;rDraw('Saving…');
+  t.stop().then(function(wav){Voice.playBlob(wav);return Voice.save(k,wav)}).then(function(){rBusy=false;rDraw('Saved. Sound right? Tap Next, or record again.')},function(e){rBusy=false;rDraw((e&&e.message)||'That did not work. Try again.')});
+};
+$('rPlay').onclick=function(){Voice.play(rKey(WORDS[rI]))};
+$('rDel').onclick=function(){if(rBusy||rTake)return;rBusy=true;Voice.remove(rKey(WORDS[rI])).then(function(){rBusy=false;rDraw('Deleted.')},function(e){rBusy=false;rDraw((e&&e.message)||'Could not delete.')})};
+$('rNext').onclick=function(){if(rBusy||rTake)return;rI=rNextTodo();rDraw()};
+$('rClose').onclick=function(){if(rTake){try{rTake.stop().catch(function(){})}catch(e){}rTake=null}Voice.closeMic();Voice.stop();$('rec').classList.remove('on');grown()};
 $('gClose').onclick=function(){$('grown').classList.remove('on');open(cur)};
-var rz;window.addEventListener('resize',function(){clearTimeout(rz);rz=setTimeout(function(){if(!$('splash').classList.contains('on')&&!$('grown').classList.contains('on'))open(cur)},250)});
+var rz;window.addEventListener('resize',function(){clearTimeout(rz);rz=setTimeout(function(){if(!$('splash').classList.contains('on')&&!$('grown').classList.contains('on')&&!$('rec').classList.contains('on'))open(cur)},250)});
 })();
 </script>
 </body>
