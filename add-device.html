@@ -24,10 +24,23 @@
         #qr svg { width: 100%; height: auto; display: block; }
         button { font: inherit; font-weight: 700; padding: 12px 22px; border-radius: 12px; border: none; background: #7a9061; color: #fff; cursor: pointer; }
         .warn { font-size: 0.85rem; margin-top: 16px; }
+        .hidden { display: none; }
+        #num { font-size: 3rem; font-weight: 700; letter-spacing: 8px; color: #fff; margin: 4px 0 18px; }
+        #yes { font-size: 1.2rem; padding: 16px 28px; width: 100%; }
+        #no { background: none; color: #c4b5a4; text-decoration: underline; margin-top: 8px; }
     </style>
 </head>
 <body>
-    <div class="main-content">
+    <div class="main-content hidden" id="approve">
+        <a class="back" href="index.html">← Hub</a>
+        <h1>Sign in that screen?</h1>
+        <p>The screen you scanned should show this number:</p>
+        <div id="num"></div>
+        <button id="yes" type="button">Yes, sign it in</button>
+        <button id="no" type="button">No, cancel</button>
+        <p class="warn" id="amsg">Only say yes if the number matches and it is your own device. It will be signed in to your account.</p>
+    </div>
+    <div class="main-content" id="show">
         <a class="back" href="index.html">← Hub</a>
         <h1>Sign in another device</h1>
         <p>Point the other device's camera at this code and tap the link that pops up.</p>
@@ -52,7 +65,33 @@
         }
     }
     document.getElementById('again').addEventListener('click', makeCode);
-    makeCode();
+
+    // Scanned the code on a screen that is waiting to be signed in (the kiosk):
+    // ask before signing it in to this phone's account.
+    var pairId = new URLSearchParams(location.hash.slice(1)).get('pair');
+    if (pairId && /^[0-9a-f-]{36}$/i.test(pairId)) {
+        history.replaceState(null, '', location.pathname);
+        document.getElementById('show').classList.add('hidden');
+        document.getElementById('approve').classList.remove('hidden');
+        document.getElementById('num').textContent = String(parseInt(pairId.replace(/-/g, '').slice(0, 8), 16) % 10000).padStart(4, '0');
+        var amsg = document.getElementById('amsg'), yes = document.getElementById('yes');
+        document.getElementById('no').addEventListener('click', function () { location.replace('index.html'); });
+        yes.addEventListener('click', async function () {
+            yes.disabled = true; amsg.textContent = 'Signing it in…';
+            try {
+                await Auth.ready;
+                var r = await Auth.client.functions.invoke('device-pair', { body: { action: 'approve', id: pairId } });
+                if (r.error || !r.data || !r.data.ok) throw new Error('no');
+                yes.classList.add('hidden'); document.getElementById('no').textContent = 'Done';
+                amsg.textContent = '✅ Done. The other screen will sign in within a few seconds.';
+            } catch (e) {
+                yes.disabled = false;
+                amsg.textContent = 'That code ran out or was already used. Tap the green button on the other screen for a new one, then scan again.';
+            }
+        });
+    } else {
+        makeCode();
+    }
     </script>
 </body>
 </html>
