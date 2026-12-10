@@ -30,14 +30,28 @@
   .msg { margin-top: 14px; font-size: 13px; padding: 10px; border-radius: 6px; }
   .msg.ok  { background: #e6f4e6; color: #1d6b1d; border: 1px solid #cfe6cf; }
   .msg.err { background: #fbeaea; color: #8a1d1d; border: 1px solid #f0cccc; }
+  .phone { margin-bottom: 16px; padding: 14px; font-size: 17px; background: #2e7d4f; }
+  #pair { text-align: center; }
+  #pair-qr { width: min(100%, 300px); margin: 0 auto 10px; }
+  #pair-qr svg { width: 100%; height: auto; display: block; }
+  #pair-num { font-size: 34px; font-weight: 700; letter-spacing: 6px; color: #06408d; margin: 0 0 10px; }
   .foot { text-align: center; margin-top: 20px; color: #888; font-size: 12px; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="assets/auth.js"></script>
+<script src="assets/qrcode.js"></script>
 </head>
 <body>
 <div class="card">
   <h1>Homestead sign-in</h1>
+  <button type="button" id="btn-phone" class="phone">📱 Sign in with my phone (no typing)</button>
+  <div id="pair" class="hidden">
+    <p>Point your phone's camera at this code and tap the link. Your phone must already be signed in.</p>
+    <div id="pair-qr"></div>
+    <p>Your phone should show this number:</p>
+    <div id="pair-num"></div>
+    <button type="button" id="pair-cancel" class="linkbtn">Cancel</button>
+  </div>
   <div class="tabs">
     <button type="button" id="tab-pw" class="on">Password</button>
     <button type="button" id="tab-ml">Magic link</button>
@@ -98,6 +112,57 @@
   })();
 
   const out = document.getElementById('out');
+
+  // "Sign in with my phone": this device shows a QR code, a signed-in phone
+  // scans it and says yes, and this device is signed in. Nothing to type.
+  let pairTimer = null;
+  const hex = (buf) => [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  const pairNumber = (id) => String(parseInt(id.replace(/-/g, '').slice(0, 8), 16) % 10000).padStart(4, '0');
+  function pairStop(msg) {
+    clearInterval(pairTimer); pairTimer = null;
+    document.getElementById('pair').classList.add('hidden');
+    document.getElementById('btn-phone').classList.remove('hidden');
+    out.innerHTML = msg ? `<div class="msg err">${msg}</div>` : '';
+  }
+  async function pairStart() {
+    out.innerHTML = '';
+    try {
+      const secret = hex(crypto.getRandomValues(new Uint8Array(32)));
+      const secret_hash = hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret)));
+      const r = await Auth.client.functions.invoke('device-pair', { body: { action: 'start', secret_hash } });
+      if (r.error || !r.data || !r.data.id) throw new Error('start');
+      const id = r.data.id;
+      const q = qrcode(0, 'M'); q.addData(new URL('add-device.html', location.href).href + '#pair=' + id); q.make();
+      document.getElementById('pair-qr').innerHTML = q.createSvgTag({ cellSize: 4, margin: 2, scalable: true });
+      document.getElementById('pair-num').textContent = pairNumber(id);
+      document.getElementById('pair').classList.remove('hidden');
+      document.getElementById('btn-phone').classList.add('hidden');
+      const started = Date.now();
+      let busy = false;
+      pairTimer = setInterval(async () => {
+        if (busy) return;
+        if (Date.now() - started > 5 * 60 * 1000) return pairStop('That code ran out. Tap the green button for a new one.');
+        busy = true;
+        try {
+          const c = await Auth.client.functions.invoke('device-pair', { body: { action: 'claim', id, secret } });
+          if (c.data && c.data.code) {
+            clearInterval(pairTimer); pairTimer = null;
+            document.getElementById('pair').classList.add('hidden');
+            ok('Signing you in…');
+            let v = await Auth.client.auth.verifyOtp({ token_hash: c.data.code, type: 'email' });
+            if (v.error) v = await Auth.client.auth.verifyOtp({ token_hash: c.data.code, type: 'magiclink' });
+            if (v.error) return pairStop('That did not work. Tap the green button to try again.');
+            location.replace(new URLSearchParams(location.search).get('next') || 'index.html');
+          }
+        } catch (_) { /* a missed check is fine, the next one retries */ }
+        busy = false;
+      }, 2500);
+    } catch (e) {
+      pairStop('Could not make a code. Check the internet connection and try again.');
+    }
+  }
+  document.getElementById('btn-phone').addEventListener('click', pairStart);
+  document.getElementById('pair-cancel').addEventListener('click', () => pairStop(''));
   const fPw = document.getElementById('f-pw');
   const fMl = document.getElementById('f-ml');
   const tabPw = document.getElementById('tab-pw');

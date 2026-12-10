@@ -25,6 +25,8 @@ jobs:
       - run: supabase functions deploy lease-sign --project-ref $PROJECT_REF --no-verify-jwt --use-api
       - run: supabase functions deploy borough-sign --project-ref $PROJECT_REF --no-verify-jwt --use-api
       - run: supabase functions deploy google-oauth-exchange --project-ref $PROJECT_REF --no-verify-jwt --use-api
+      # The kiosk calls this before it is signed in (it checks the phone's session itself)
+      - run: supabase functions deploy device-pair --project-ref $PROJECT_REF --no-verify-jwt --use-api
       # Signed-in / cron functions
       - run: |
           for f in ai-extract calendar-pull device-login gmail-ingest invite-user push-to-calendar zelle-ingest; do

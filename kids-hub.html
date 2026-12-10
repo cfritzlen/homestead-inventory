@@ -78,11 +78,24 @@
   .kh-tile { display: flex; align-items: center; gap: 18px; padding: 22px 20px; margin-bottom: 14px; border-radius: 20px; background: #fff; border: 2px solid #CFE8F3; border-left-width: 10px; box-shadow: 0 3px 12px rgba(34,96,122,0.10); text-decoration: none; animation: slideUp 0.4s ease-out; }
   .kh-tile:active { transform: scale(0.98); }
   .kh-med { border-left-color: #3BA7D0; } .kh-chart { border-left-color: #5CBF6A; } .kh-games { border-left-color: #F5B731; }
-  .kh-uni { border-left-color: #3BA7D0; } .kh-words { border-left-color: #5CBF6A; }
+  .kh-uni { border-left-color: #3BA7D0; } .kh-words { border-left-color: #5CBF6A; } .kh-draw { border-left-color: #F5B731; }
   .kh-emoji { font-size: 52px; line-height: 1; }
   .kh-name { display: block; font-size: 24px; font-weight: 700; color: #22607A; }
   .kh-sub { display: block; font-size: 14px; color: #5E8797; }
   .kh-note { text-align: center; font-size: 12px; color: #5E8797; }
+  /* sideways (tablet, kiosk, phone on its side): the big tiles sit next to each other instead of in a tall list */
+  @media (orientation: landscape) and (min-width: 600px) {
+    body.kh { max-width: 1100px; padding-bottom: 24px; }
+    body.kh #view-home:not(.hidden), body.kh #view-games:not(.hidden) { display: flex; flex-wrap: wrap; gap: 14px; }
+    body.kh .kh-back { margin: 12px auto 0 0; }
+    body.kh .kh-title { flex: 0 0 100%; margin: 0 0 4px; }
+    body.kh .kh-note { flex: 0 0 100%; }
+    body.kh .kh-tile { flex: 1 1 170px; flex-direction: column; text-align: center; gap: 8px; margin-bottom: 0; padding: 18px 12px; border-left-width: 2px; border-top-width: 10px; }
+    body.kh .kh-med, body.kh .kh-uni { border-left-color: #CFE8F3; border-top-color: #3BA7D0; }
+    body.kh .kh-chart, body.kh .kh-words { border-left-color: #CFE8F3; border-top-color: #5CBF6A; }
+    body.kh .kh-games, body.kh .kh-draw { border-left-color: #CFE8F3; border-top-color: #F5B731; }
+    body.kh .kh-emoji { font-size: clamp(52px, 16vh, 110px); }
+  }
   .card { background: rgba(255,255,255,0.85); backdrop-filter: blur(10px); border-radius: 18px; padding: 20px; margin-bottom: 14px; border: 1.5px solid #E8D5F5; box-shadow: 0 2px 12px rgba(142,68,173,0.08); animation: slideUp 0.4s ease-out; }
   .sec-title { font-size: 14px; font-weight: 700; color: #7D3C98; letter-spacing: 0.5px; margin-bottom: 14px; }
   .label { display: block; font-size: 11px; font-weight: 700; color: #A88BC3; text-transform: uppercase; letter-spacing: 0.6px; margin-bottom: 5px; }
@@ -182,6 +195,7 @@
   <h1 class="kh-title">Games</h1>
   <a class="kh-tile kh-uni" href="games/unicorn/"><span class="kh-emoji">&#129412;</span><span><span class="kh-name">Unicorn Games</span><span class="kh-sub">Feed, dress up, stars &amp; letters</span></span></a>
   <a class="kh-tile kh-words" href="games/sightwords/"><span class="kh-emoji">&#9917;</span><span><span class="kh-name">Sight Word Quest</span><span class="kh-sub">Zap, mine &amp; spell sight words</span></span></a>
+  <a class="kh-tile kh-draw" href="games/draw/"><span class="kh-emoji">&#127912;</span><span><span class="kh-name">Drawing</span><span class="kh-sub">Draw, color &amp; trace words</span></span></a>
   <p class="kh-note">Progress saves on every device.</p>
 </div>
 
