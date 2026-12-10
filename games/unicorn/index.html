@@ -6,7 +6,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="../../assets/auth.js"></script>
 <script src="../../assets/game-sync.js"></script>
-<script>GameSync.start('unicorn', ['uni.look'], '../../kids-hub.html#games');</script>
+<script>GameSync.start('unicorn', ['uni.look','uni.hide'], '../../kids-hub.html#games');</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="theme-color" content="#bfe3ff">
 <title>Unicorn Games</title>
@@ -284,31 +284,106 @@ function dress(){
 }
 
 /* ---------- 4. hide and seek ---------- */
+// Different worlds, each with its own things to hide behind. It starts easy (the unicorn peeks out) and gets
+// harder the more she finds: more hiding places, a smaller peek, then only a quick peek now and then while
+// other animals peek too. Three wrong taps in a round brings the unicorn back out and eases off a little.
+var WORLDS=[
+  {n:'the forest',bg:'linear-gradient(#bfe6ff 0%,#e3f6ff 46%,#9bd67a 46%,#6fbf5a 100%)',t:['🌳','🌲','🍄','🌷','⛺','🌻','🏡','🌿'],d:['🐰','🦊','🐿️'],sky:['☀️','☁️']},
+  {n:'the beach',bg:'linear-gradient(#aee4ff 0%,#d6f3ff 34%,#4fb8e0 34%,#7fd0ea 50%,#f6e3a8 50%,#efd28a 100%)',t:['⛱️','🌴','🏰','🐚','⛵','🐢','🦀','🌴'],d:['🐦','🐬','🦀'],sky:['☀️','☁️']},
+  {n:'the snow',bg:'linear-gradient(#cfe4ff 0%,#eaf3ff 44%,#ffffff 44%,#e6eefb 100%)',t:['⛄','🌲','🏔️','🎄','🏠','🛷','🎁','🌲'],d:['🐧','🦌','🐻'],sky:['❄️','☁️']},
+  {n:'the farm',bg:'linear-gradient(#bfe6ff 0%,#e3f6ff 42%,#c9e27a 42%,#a6cf5a 100%)',t:['🚜','🌾','🏠','🌻','🐄','🐖','🌽','🐑'],d:['🐔','🐭','🐶'],sky:['☀️','☁️']},
+  {n:'space',bg:'linear-gradient(#141a3c 0%,#2b2466 60%,#4a2f7a 100%)',t:['🪐','🌙','🚀','🛸','⭐','🌍','☄️','🌟'],d:['👽','🤖','👾'],sky:['✨','✨']},
+  {n:'the sea',bg:'linear-gradient(#8fdcf5 0%,#3fa9d8 45%,#1f6fa8 100%)',t:['🐙','🐚','🐳','⚓','🐠','🐢','🌿','🦀'],d:['🐟','🦐','🐡'],sky:['🫧','🫧']},
+  {n:'candy land',bg:'linear-gradient(#ffe0f0 0%,#fff0f8 45%,#ffc2dd 45%,#ff9fc9 100%)',t:['🍭','🧁','🍩','🎂','🍬','🍦','🍪','🍫'],d:['🐭','🐻','🐱'],sky:['☁️','🌈']},
+  {n:'the town',bg:'linear-gradient(#bfe6ff 0%,#e3f6ff 48%,#cfd6de 48%,#b4bdc8 100%)',t:['🏰','🏠','⛲','🎪','🎁','🚌','🏫','🎡'],d:['🐱','🐶','🐦'],sky:['☀️','☁️']}
+];
 function hide(){
-  var W=stage.clientWidth,H=stage.clientHeight,cols=land?3:2,rowsN=land?2:3,cw=W/cols,ch=(H-50)/rowsN,sz=Math.min(cw*.62,ch*.7),at=-1,lock=false;
-  var THINGS=['🌳','☁️','🏰','🍄','🌷','🎁','🪨','🌵','🏠','🌲'],spots=[];
-  var pick=THINGS.slice().sort(function(){return Math.random()-.5}).slice(0,6);
-  var u=uni(sz*.75);u.style.zIndex=3;u.style.transition='transform .35s';stage.appendChild(u);
-  pick.forEach(function(t,i){
-    var s=mk('button','spot',t),cx=cw*(i%cols)+cw/2,cy=50+ch*Math.floor(i/cols)+ch/2;
-    s.style.cssText='left:'+(cx-sz/2)+'px;top:'+(cy-sz/2)+'px;width:'+sz+'px;height:'+sz+'px;font-size:'+(sz*.86)+'px';
-    s.onclick=function(){
-      if(lock)return;
-      if(i!==at){snd.boop();fx(s,'wig');say('Not here!');return}
-      lock=true;snd.ding();u.style.zIndex=8;u.style.transform='translate(0,-55%) scale(1.25)';say('You found me!');
-      sparkle(cx,cy-sz*.4,9);T(party,350);
-      T(function(){u.style.zIndex=3;go()},1900);
-    };
-    stage.appendChild(s);spots.push({cx:cx,cy:cy});
-  });
-  function go(){
-    var n;do{n=Math.floor(Math.random()*6)}while(n===at);at=n;lock=false;
-    var p=spots[at],side=Math.random()<.5?-1:1;
-    u.style.transition='none';u.style.left=(p.cx-sz*.375+side*sz*.2)+'px';u.style.top=(p.cy-sz*.3)+'px';u.style.transform='translate(0,-22%) scaleX('+side+')';
-    void u.offsetWidth;u.style.transition='transform .35s';
-    snd.boing();T(function(){say('Where is the unicorn?')},150);
+  var W=stage.clientWidth,H=stage.clientHeight,top=58*S;
+  var found=get('uni.hide',0),n=0,inWorld=0,wi=Math.floor(Math.random()*WORLDS.length),tok=0;
+  var c=counter('⭐');
+  var sc=mk('div');sc.style.cssText='position:absolute;inset:0;z-index:0;overflow:hidden';stage.appendChild(sc);
+  var spots=[],u,dec,sz,at=-1,lock=false,wrong=0,helped=false,curTier=-1;
+  function tier(){return found<2?0:found<5?1:found<9?2:found<14?3:4}
+  function build(){
+    var w=WORLDS[wi],t=tier(),N=[5,6,7,8,9][t];curTier=t;inWorld=0;
+    var cols=land?Math.ceil(N/2):(N<=6?2:3),rowsN=Math.ceil(N/cols),cw=W/cols,ch=(H-top-6)/rowsN;
+    sz=Math.min(cw*.66,ch*.66);
+    sc.innerHTML='';sc.style.background=w.bg;spots=[];
+    w.sky.forEach(function(e,i){var k=mk('div',null,e);k.style.cssText='position:absolute;pointer-events:none;opacity:.85;font-size:'+(34*S)+'px;top:'+(top*.2+i*14*S)+'px;left:'+(32+i*38+Math.random()*8)+'%';sc.appendChild(k)});
+    u=uni(sz*.75);u.style.zIndex=3;u.style.opacity=0;sc.appendChild(u);
+    dec=mk('div');dec.style.cssText='position:absolute;pointer-events:none;z-index:3;line-height:1;opacity:0;transition:transform .3s,opacity .15s;font-size:'+(sz*.42)+'px';sc.appendChild(dec);
+    var cells=[];for(var i=0;i<cols*rowsN;i++)cells.push(i);
+    cells.sort(function(){return Math.random()-.5});cells=cells.slice(0,N).sort(function(a,b){return a-b});
+    var things=w.t.slice().sort(function(){return Math.random()-.5});
+    cells.forEach(function(cell,i){
+      var k=sz*(.86+Math.random()*.22),cx=cw*(cell%cols)+cw/2+(Math.random()-.5)*cw*.2,cy=top+ch*Math.floor(cell/cols)+ch/2+(Math.random()-.5)*ch*.14;
+      var b=mk('button','spot',things[i%things.length]);
+      b.style.cssText='left:'+(cx-k/2)+'px;top:'+(cy-k/2)+'px;width:'+k+'px;height:'+k+'px;font-size:'+(k*.86)+'px;z-index:'+(5+Math.floor(cell/cols));
+      b.onclick=function(){tap(i,b)};
+      sc.appendChild(b);spots.push({cx:cx,cy:cy,k:k,e:b});
+    });
   }
-  go();
+  // where the unicorn sits behind its hiding place, and how far it leans out
+  function pose(show,big){
+    var p=spots[at],side=u._side,uw=sz*.75;
+    u.style.left=(p.cx-uw/2)+'px';u.style.top=(p.cy-uw*.42)+'px';
+    if(!show){u.style.opacity=0;u.style.transform='translate(0,8%) scale(.7,.7) scaleX('+side+')';return}
+    var out=big?.30:.14,up=big?26:12;
+    u.style.opacity=1;u.style.transform='translate('+(side*p.k*out)+'px,-'+up+'%) scaleX('+side+')';
+  }
+  function peekLoop(my){
+    // hard levels: stay hidden, pop out for a moment every few seconds
+    var t=curTier,gap=[0,0,2600,3300,4000][t],dur=[0,0,950,750,620][t];
+    T(function(){
+      if(my!==tok||lock)return;
+      pose(true,true);fx(spots[at].e,'wig');
+      T(function(){if(my!==tok||lock||helped)return;pose(false);peekLoop(my)},dur);
+    },gap*(.75+Math.random()*.5));
+  }
+  function decoyLoop(my){
+    // another animal peeks from a different hiding place
+    T(function(){
+      if(my!==tok||lock)return;
+      var i;do{i=Math.floor(Math.random()*spots.length)}while(i===at);
+      var p=spots[i],side=Math.random()<.5?-1:1;
+      dec.textContent=rnd(WORLDS[wi].d);dec.style.left=(p.cx-sz*.21)+'px';dec.style.top=(p.cy-sz*.3)+'px';
+      dec.style.opacity=1;dec.style.transform='translate('+(side*p.k*.34)+'px,-30%)';
+      T(function(){if(my!==tok)return;dec.style.opacity=0;dec.style.transform='translate(0,0)';decoyLoop(my)},800);
+    },1800+Math.random()*2200);
+  }
+  function go(first){
+    var w=WORLDS[wi],my=++tok,n2;
+    do{n2=Math.floor(Math.random()*spots.length)}while(n2===at&&spots.length>1);
+    at=n2;lock=false;wrong=0;helped=false;
+    u._side=Math.random()<.5?-1:1;u.style.zIndex=3;u.style.transition='none';pose(false);void u.offsetWidth;u.style.transition='transform .35s,opacity .12s';
+    dec.style.opacity=0;
+    snd.boing();
+    T(function(){if(my===tok)say(first?'Let’s look in '+w.n+'. Where is the unicorn?':'Where is the unicorn?')},150);
+    T(function(){
+      if(my!==tok)return;
+      if(curTier===0)pose(true,true);else if(curTier===1)pose(true,false);else peekLoop(my);
+      if(curTier>=3)decoyLoop(my);
+    },curTier<2?350:900);
+  }
+  function tap(i,b){
+    if(lock)return;
+    var p=spots[i];
+    if(i!==at){
+      snd.boop();fx(b,'wig');say('Not here!');wrong++;
+      if(wrong>=3&&!helped){helped=true;pose(true,true);fx(spots[at].e,'wig')}   // a little help: come out and stay out
+      return;
+    }
+    lock=true;tok++;snd.ding();dec.style.opacity=0;
+    u.style.zIndex=20;u.style.opacity=1;u.style.transform='translate(0,-55%) scale(1.25) scaleX('+u._side+')';say('You found me!');
+    sparkle(p.cx,p.cy-sz*.4,9);T(party,350);
+    n++;c.textContent='⭐ '+n;inWorld++;
+    found=Math.max(0,found+(wrong>=3?-2:wrong<=1?1:0));put('uni.hide',found);
+    T(function(){
+      if(inWorld>=3||tier()!==curTier){wi=(wi+1)%WORLDS.length;build();go(true)}
+      else go(false);
+    },1900);
+  }
+  build();go(true);
 }
 
 /* ---------- 5. rainbow painter ---------- */
