@@ -18,10 +18,15 @@ Writes  porch/art/<name>-day.webp and <name>-night.webp
 - Branches (branch-*.png) are cut to BRANCH_BOX; clouds (clouds-1..3.png) get a fair,
   a grey and two night looks, all made here.
 - Cut-outs are cropped to their content and resized to the size they are shown at (1x).
+- Blue the cat (russian-blue-senior.png, a 3x3 sheet of poses) becomes two strips,
+  blue-walk and blue-sit; her grey halo is cleaned off and two head-down frames for
+  eating are made here from the sitting pose (see the Blue section).
+- Her treat dish and the treats have no painting: they are drawn here (dish, dish-front,
+  treat), small and softly shaded.
 - Every piece also gets a night version made here (navy multiply, lower brightness).
   When painted night versions arrive as <name>-night.png in the source folder they are
   used instead of the generated one.
-Group names for a partial build: views, porches, branches, clouds.
+Group names for a partial build: views, porches, branches, clouds, dish.
 
 Needs Pillow, numpy, OpenCV.
 """
@@ -274,6 +279,12 @@ STRIPS = {
                                        shifts=[(85, 0), (74, 0), (-6, 0), (0, 0)], letter=True),
     # a hop in place: frames 2 and 3 moved back over the feet of frame 1
     'cardinal-hop-strip': dict(n=3, fw=820, size=(218, 224), shifts=[(0, 0), (60, 10), (120, 20)]),
+    # Blue the cat (see the Blue section below): sheet poses 0-5 are her walk; 6, 7, 8 are
+    # sitting side-on, three-quarter and facing the viewer; ('dip', degrees) is the side-on
+    # pose with her head lowered that far, made here
+    'blue-walk-strip': dict(src='russian-blue-senior', n=6, fw=512, size=(317, 213), blue=[0, 1, 2, 3, 4, 5], quality=84),
+    'blue-sit-strip': dict(src='russian-blue-senior', n=5, fw=512, size=(317, 213),
+                           blue=[6, 7, 8, ('dip', 26), ('dip', 52)], quality=86),
 }
 # beak tip in each land frame (source px, before the shifts), for the letter he carries
 LAND_BEAK = [(175, 238), (153, 253), (193, 280), (155, 278)]
@@ -332,6 +343,199 @@ def build_strip(name, spec):
             f = resize_pm(f, spec['size'])
         frames.append(f)
     return np.concatenate(frames, axis=1)
+
+
+# ---------- Blue, the cat ----------
+# russian-blue-senior.png is a 3x3 sheet (columns 512 wide; row tops, heights and the
+# line her feet stand on below). Every pose is put in the same 512x344 box with her feet
+# on y 332, then stored at BLUE_S (the size she is shown at), so art.js needs one frame
+# box and one foot point for all of them: BLUE in art.js = (220, 332) * BLUE_S.
+BLUE_S = 0.62
+BLUE_ROWS = [(0, 330, 292), (330, 330, 633), (660, 364, 1001)]   # top, height, feet line
+BLUE_BOX = (512, 344, 332)                                        # w, h, feet line in the box
+# her head goes down by bending the painting about the base of her neck: the pivot, a
+# point in the middle of her head (both in the box), and where along that line the bend
+# starts and is complete (px from the pivot)
+BLUE_NECK = dict(pivot=(292, 138), head=(340, 71), t0=-35, t1=60)
+
+
+def clean_cutout(rgba, erode=2, feather=1.1):
+    """The sheet's background is not clean: a faint grey veil all over it and a pale glow
+    a few pixels wide round the cat. Keep only the solid cat, take the glow off its edge
+    and give it a soft edge of its own."""
+    a = rgba[..., 3]
+    solid = (a > 200).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(solid, connectivity=8)
+    for i in range(1, n):
+        if stats[i, cv2.CC_STAT_AREA] < 400:          # stray specks
+            solid[lab == i] = 0
+    k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * erode + 1, 2 * erode + 1))
+    core = cv2.erode(solid, k)
+    soft = cv2.GaussianBlur(core.astype(np.float32), (0, 0), feather)
+    alpha = np.clip(soft * 1.15, 0, 1) * solid
+    out = rgba.copy()
+    out[..., 3] = alpha * 255
+    out[alpha <= 0] = 0
+    return out
+
+
+def bend(rgba, pivot, head, deg, t0, t1):
+    """Turn everything beyond the pivot (along pivot -> head) by deg, clockwise on screen,
+    easing in between t0 and t1 so the neck bends rather than breaks."""
+    h, w = rgba.shape[:2]
+    ys, xs = np.mgrid[0:h, 0:w].astype(np.float32)
+    u = np.array(head, np.float32) - np.array(pivot, np.float32)
+    u /= np.linalg.norm(u)
+    th = np.float32(np.deg2rad(deg))
+    dx, dy = xs - pivot[0], ys - pivot[1]
+    sx, sy = xs.copy(), ys.copy()
+    for _ in range(8):                               # where each pixel comes from
+        t = (sx - pivot[0]) * u[0] + (sy - pivot[1]) * u[1]
+        wgt = np.clip((t - t0) / (t1 - t0), 0, 1)
+        wgt = wgt * wgt * (3 - 2 * wgt)
+        a = -th * wgt
+        sx = pivot[0] + dx * np.cos(a) - dy * np.sin(a)
+        sy = pivot[1] + dx * np.sin(a) + dy * np.cos(a)
+    pm = rgba.copy()
+    pm[..., :3] *= pm[..., 3:4] / 255.0
+    out = cv2.remap(pm, sx.astype(np.float32), sy.astype(np.float32), cv2.INTER_CUBIC,
+                    borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+    out = np.clip(out, 0, 255)
+    al = np.maximum(out[..., 3:4], 1e-3)
+    out[..., :3] = np.where(out[..., 3:4] > 0, np.minimum(out[..., :3] * 255.0 / al, 255), 0)
+    return out
+
+
+def blue_pose(sheet, i):
+    """Pose i of the sheet, cleaned, in the common box with her feet on the feet line."""
+    w, h, feet = BLUE_BOX
+    top, rh, base = BLUE_ROWS[i // 3]
+    cell = clean_cutout(sheet[top:top + rh, (i % 3) * w:(i % 3 + 1) * w])
+    dy = feet - (base - top)
+    out = np.zeros((h, w, 4), np.float32)
+    y0, y1 = max(0, -dy), min(rh, h - dy)
+    out[y0 + dy:y1 + dy] = cell[y0:y1]
+    return out
+
+
+def build_blue(spec):
+    sheet = load(spec['src'])
+    frames = []
+    for p in spec['blue']:
+        if isinstance(p, tuple):                     # ('dip', degrees)
+            f = bend(blue_pose(sheet, 6), BLUE_NECK['pivot'], BLUE_NECK['head'], p[1], BLUE_NECK['t0'], BLUE_NECK['t1'])
+        else:
+            f = blue_pose(sheet, p)
+        frames.append(resize_pm(f, spec['size']))
+    return np.concatenate(frames, axis=1)
+
+
+# ---------- Blue's dish and treats (no painting: drawn here) ----------
+# A small cream saucer with a slate-blue line, seen from the same low angle as the porch
+# floor, and one treat. Drawn four times too large and reduced, with a little unevenness
+# in the glaze so it sits with the paintings. dish-front is only the near side of the
+# saucer; art.js lays it over the treats so they lie in the saucer, not on it.
+DISH = dict(w=116, h=58, cx=58, cy=22, rx=50, ry=15, depth=13, brx=35, bry=9.5)
+TREAT = (18, 14)
+
+
+def _ss(t, a, b):
+    t = np.clip((t - a) / (b - a), 0, 1)
+    return t * t * (3 - 2 * t)
+
+
+def make_dish():
+    d, k = DISH, 4
+    W, H = d['w'] * k, d['h'] * k
+    ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)
+    x, y = xs / k, ys / k
+    cx, cy, rx, ry, dep = d['cx'], d['cy'], d['rx'], d['ry'], d['depth']
+    px = 1.0 / k
+
+    def ell(ex, ey, erx, ery):                       # < 1 inside
+        return np.sqrt(((x - ex) / erx) ** 2 + ((y - ey) / ery) ** 2)
+
+    def cover(e, r):                                 # soft coverage of an ellipse of mean radius r
+        return np.clip((1 - e) * r / px * 0.5 + 0.5, 0, 1)
+
+    rgb = np.zeros((H, W, 3), np.float32)
+    al = np.zeros((H, W), np.float32)
+
+    def paint(col, a):
+        nonlocal rgb, al
+        col = np.asarray(col, np.float32)
+        col = col if col.ndim == 3 else np.broadcast_to(col, rgb.shape)
+        na = a + al * (1 - a)
+        rgb = np.where(na[..., None] > 0, (col * a[..., None] + rgb * (al * (1 - a))[..., None]) / np.maximum(na, 1e-4)[..., None], 0)
+        al = na
+
+    side = (x - cx) / rx                             # -1 left .. 1 right; the light is from the left
+    # shadow on the boards, a little to the right
+    sh = ell(cx + 5, cy + dep + 3, 50, 12.5)
+    paint((38, 22, 12), 0.42 * (1 - _ss(sh, 0.45, 1.0)))
+    # the outside of the saucer: from the rim down to a smaller foot
+    body = np.zeros((H, W), np.float32)
+    tt = np.zeros((H, W), np.float32)
+    for i in range(33):
+        t = i / 32.0
+        c = cover(ell(cx, cy + t * dep, rx + (d['brx'] - rx) * t ** 1.5, ry + (d['bry'] - ry) * t ** 1.5), 30)
+        tt = np.where((c > 0.5) & (body <= 0.5), t, tt)
+        body = np.maximum(body, c)
+    tt = np.where(ell(cx, cy, rx, ry) < 1, 0, tt)
+    shade = 1.03 - 0.20 * _ss(side, -0.9, 1.0) - 0.16 * tt
+    wall = np.array([226, 214, 190], np.float32) * shade[..., None]
+    stripe = _ss(tt, 0.26, 0.34) * (1 - _ss(tt, 0.52, 0.60))
+    wall = wall * (1 - 0.8 * stripe[..., None]) + np.array([92, 112, 146], np.float32) * (0.8 * stripe * shade)[..., None]
+    wall *= (1 - 0.28 * _ss(tt, 0.82, 1.0))[..., None]       # the foot turns under
+    paint(wall, body)
+    # the lip
+    e_out, e_in = ell(cx, cy, rx, ry), ell(cx, cy + 0.5, rx - 5.5, ry - 2.6)
+    lip = np.array([246, 238, 220], np.float32) * (1.0 - 0.10 * _ss(side, -0.6, 1.0))[..., None]
+    lip = lip * (1 - 0.07 * _ss((y - cy) / ry, 0.2, 1.0))[..., None]
+    paint(lip, cover(e_out, 30))
+    # the well: the far side catches the light, the near side and the left lie in shadow
+    fl = ell(cx + 1.5, cy + 4.2, rx - 17, ry - 7.2)
+    up = (cy + 4.2 - y) / ry                          # > 0 toward the far side
+    wellc = np.array([222, 210, 186], np.float32) * (0.86 + 0.10 * _ss(side, -1.0, 0.8) + 0.07 * _ss(up, -0.4, 0.6))[..., None]
+    floor = np.array([234, 225, 204], np.float32) * (0.95 + 0.05 * _ss(side, -1.0, 1.0))[..., None]
+    f = (1 - _ss(fl, 0.86, 1.12))[..., None]
+    inner = floor * f + wellc * (1 - f)
+    inner *= (1 - 0.13 * _ss(e_in, 0.80, 1.0) * _ss(-side - up * 0.2, -0.2, 0.9))[..., None]
+    paint(inner, cover(e_in, 28))
+    # a soft highlight along the far left of the lip
+    hl = _ss(e_out, 0.86, 0.93) * (1 - _ss(e_out, 0.95, 1.0)) * _ss(-side, 0.0, 0.7) * _ss(up, 0.0, 0.5)
+    paint((255, 252, 240), 0.55 * hl)
+    # a little unevenness, so it is not a flat drawing
+    rnd = np.random.RandomState(7)
+    n1 = cv2.GaussianBlur(rnd.rand(H, W).astype(np.float32), (0, 0), 5 * k / 4.0) - 0.5
+    n2 = cv2.GaussianBlur(rnd.rand(H, W).astype(np.float32), (0, 0), 1.2 * k / 4.0) - 0.5
+    rgb = rgb * (1 + 0.55 * n1 + 0.10 * n2)[..., None]
+    full = np.dstack([np.clip(rgb, 0, 255), al * 255])
+    # the near side only: outside the well and below the middle of the rim
+    near = _ss(y, cy + 0.5, cy + 2.5) * (1 - cover(e_in, 28)) * np.maximum(body, cover(e_out, 30))
+    front = np.dstack([np.clip(rgb, 0, 255), near * 255])
+    size = (d['w'], d['h'])
+    return resize_pm(full, size), resize_pm(front, size)
+
+
+def make_treat():
+    """One small baked treat: a rounded biscuit-brown nugget, lit from the upper left."""
+    k = 6
+    W, H = TREAT[0] * k, TREAT[1] * k
+    ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)
+    x, y = (xs / k - TREAT[0] / 2.0) / 7.0, (ys / k - TREAT[1] / 2.0 + 0.6) / 4.6
+    r = (np.abs(x) ** 2.6 + np.abs(y) ** 2.6) ** (1 / 2.6)
+    a = np.clip((1 - r) * 4.6 * k * 0.5 + 0.5, 0, 1)
+    lit = 1.0 + 0.30 * np.clip(-x * 0.6 - y * 0.9, -1, 1) - 0.25 * _ss(r, 0.55, 1.0)
+    rnd = np.random.RandomState(3)
+    grain = cv2.GaussianBlur(rnd.rand(H, W).astype(np.float32), (0, 0), 2.5) - 0.5
+    rgb = np.array([178, 122, 70], np.float32) * (lit + 0.9 * grain)[..., None]
+    # its own small shadow underneath
+    sh = np.sqrt((x - 0.08) ** 2 + ((ys / k - TREAT[1] / 2.0 - 4.4) / 2.2) ** 2)
+    sa = 0.35 * (1 - _ss(sh, 0.5, 1.0)) * (1 - a)
+    oa = a + sa
+    out = np.where(oa[..., None] > 0, (rgb * a[..., None] + np.array([40, 24, 12], np.float32) * sa[..., None]) / np.maximum(oa, 1e-4)[..., None], 0)
+    return resize_pm(np.dstack([np.clip(out, 0, 255), oa * 255]), TREAT)
 
 
 def check_art_js():
@@ -459,7 +663,7 @@ def main():
         src = spec.get('src', name)
         if not wanted(name.replace('-strip', '')) or not os.path.exists(os.path.join(SRC, src + '.png')):
             continue
-        arr = build_strip(name, spec)
+        arr = build_blue(spec) if spec.get('blue') else build_strip(name, spec)
         out = name.replace('-strip', '')
         q = spec.get('quality', 78)
         pair_out(arr, out, q, q - 6)
@@ -468,6 +672,12 @@ def main():
         if wanted(src) and os.path.exists(os.path.join(SRC, src + '.png')):
             pair_out(load(src), src, 80, 74)
             print('still', src)
+    if not only or only & {'dish', 'dish-front', 'treat'}:
+        back, front = make_dish()
+        pair_out(back, 'dish', 90, 86)
+        pair_out(front, 'dish-front', 90, 86)
+        pair_out(make_treat(), 'treat', 92, 88)
+        print('drawn dish', back.shape[1], 'x', back.shape[0], 'and treat')
     side = round(1254 * BIRD_S)
     for src, dx in BIRD_STILLS.items():
         if wanted(src) and os.path.exists(os.path.join(SRC, src + '.png')):

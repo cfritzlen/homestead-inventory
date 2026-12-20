@@ -68,7 +68,7 @@
   </div>
 </div>
 
-<!-- Simulator: for the family to try times, seasons, weather and Yeti. Comes out before the frame ships. -->
+<!-- Simulator: for the family to try times, seasons, weather, Yeti and Blue. Comes out before the frame ships. -->
 <button type="button" id="simBtn">Simulator</button>
 <div id="simBox"></div>
 <button type="button" id="full">Full screen</button>
@@ -127,6 +127,42 @@
     } catch (e) {}
   }
 
+  // ---- the Pollyanna Press: the newest edition, with the ones before it kept ----
+  var PRESS_EVERY = 10 * 60 * 1000, pressShown = null, pressSample = false;
+  function pressRead(day) { try { return localStorage.getItem('porch-press-read') === day; } catch (e) { return false; } }
+  async function loadPress() {
+    if (pressSample) return;
+    try {
+      var list = await PorchData.press();
+      if (!list.length) { Porch.setPress(null); pressShown = null; return; }
+      if (list[0].id === pressShown) return;           // same paper as before: leave it be
+      pressShown = list[0].id;
+      list[0].read = pressRead(list[0].day);
+      Porch.setEditions(list.slice(1));
+      Porch.setPress(list[0]);
+    } catch (e) { /* not set up yet, or no connection: the porch simply has no paper */ }
+  }
+  Porch.onPressOpen = function () {
+    var c = Porch.getPress && Porch.getPress();
+    if (c && c.day) { try { localStorage.setItem('porch-press-read', c.day); } catch (e) {} }
+  };
+  var SAMPLE_PRESS = {
+    id: 'sample', sample: true, edition: 'Millerton edition', date: 'Any morning',
+    headline: 'A library that lends out its garden',
+    body: [
+      'This is a made-up story, here only to show how the paper will look. Each real edition is written fresh at four in the morning from that day\u2019s good news.',
+      'In the story, a small-town library has turned the strip of lawn behind its reading room into raised beds. Anyone with a library card may borrow a bed for the season, along with a trowel, a watering can and a packet of seeds.',
+      'The librarians say the beds were all spoken for within a week. A retired teacher has taken the one nearest the window and planted it with sweet peas, so that the children at story hour can watch them climb.',
+      'In autumn the borrowers bring back what seeds they have saved, and those go into the card catalogue drawers by the door, ready for whoever comes next spring.'
+    ],
+    source: 'Made up for the sample',
+    briefs: [
+      { headline: 'Short items sit here', text: 'Two or three smaller pieces of good news run down this side each morning, a sentence or two apiece.', source: 'Sample' },
+      { headline: 'Every story names its source', text: 'The name of the paper or broadcaster that reported it is printed under each one.', source: 'Sample' },
+      { headline: 'Nothing sad gets in', text: 'A second reader checks every edition and strikes anything worrying before it reaches the porch.', source: 'Sample' }
+    ]
+  };
+
   // ---- what she does goes back to the family ----
   // Notes the Simulator makes up (ids starting "sim-") never touch the family's real messages.
   function pretend(id) { return typeof id === 'string' && id.indexOf('sim-') === 0; }
@@ -145,7 +181,7 @@
     } catch (e) { say('The reply could not leave. ' + (e.message || 'Check the connection.')); }
   };
 
-  // ---- the Simulator: try a time, a season, the weather, Yeti's day, a pretend note ----
+  // ---- the Simulator: try a time, a season, the weather, Yeti's day, Blue, a pretend note ----
   (function () {
     var box = document.getElementById('simBox'), btn = document.getElementById('simBtn');
     var pick = { time: 'now', season: 'now', weather: 'now' };
@@ -154,6 +190,7 @@
     var SEASONS = [['now', 'Real season'], ['winter', 'Winter', 'winter', 1, 15], ['thaw', 'Thaw', 'spring', 3, 15], ['spring', 'Spring', 'spring', 5, 10], ['summer', 'Summer', 'summer', 7, 12], ['autumn', 'Autumn', 'autumn', 10, 12], ['latefall', 'Late fall', 'autumn', 11, 15]];
     var WEATHERS = [['now', 'Real weather'], ['clear', 'Clear'], ['partly', 'Partly cloudy'], ['overcast', 'Cloudy'], ['mist', 'Mist'], ['rain', 'Rain'], ['storm', 'Storm'], ['snow', 'Snow']];
     var YETI = [['patrol', 'Go on patrol'], ['sit', 'Sit up'], ['stretch', 'Stretch'], ['nap', 'Nap'], ['shake', 'Shake'], ['rest', 'Lie down']];
+    var BLUE = [['visit', 'Visit'], ['treats', 'Drop treats']];
     function find(list, k) { for (var i = 0; i < list.length; i++) if (list[i][0] === k) return list[i]; }
     function row(name, list) {
       var h = '';
@@ -162,7 +199,8 @@
     }
     function draw() {
       box.innerHTML = '<h4>Time of day</h4>' + row('time', TIMES) + '<h4>Season</h4>' + row('season', SEASONS) + '<h4>Weather</h4>' + row('weather', WEATHERS) +
-        '<h4>Yeti</h4>' + row('yeti', YETI) + '<h4>Cardinal</h4><div class="row"><button data-g="note">Send a pretend note</button></div>' +
+        '<h4>Yeti</h4>' + row('yeti', YETI) + '<h4>Blue</h4>' + row('blue', BLUE) + '<h4>Cardinal</h4><div class="row"><button data-g="note">Send a pretend note</button></div>' +
+        '<h4>Pollyanna Press</h4><div class="row"><button data-g="paper">Show a sample paper</button><button data-g="fetch">Write today\u2019s paper now</button></div><p id="simPress"></p>' +
         '<div class="row" style="margin-top:12px"><button data-g="real">Back to real time and weather</button></div>' +
         '<p>Pretend only. Nothing here is saved or sent to anyone.</p>';
     }
@@ -174,13 +212,33 @@
       if (pick.weather !== 'now') c.weather = pick.weather;
       Porch.setConditions(c);
     }
+    // Asks for today's real paper now instead of waiting for 4 AM, then watches for it to arrive.
+    function fetchPress() {
+      function tell(t) { var el = document.getElementById('simPress'); if (el) el.textContent = t; }
+      pressSample = false;
+      tell('Asking for today\u2019s paper\u2026');
+      PorchData.pressNow(true).then(function (r) {
+        if (r.error) { tell('Could not ask for the paper. It may not be set up yet.'); return; }
+        tell('Being written now. This takes a minute or two.');
+        var tries = 0, before = pressShown, t = setInterval(function () {
+          tries++;
+          loadPress().then(function () {
+            if (pressShown && pressShown !== before) { clearInterval(t); tell('Today\u2019s paper is on the porch.'); }
+            else if (tries >= 24) { clearInterval(t); tell('No paper arrived. The reason is saved for Claude to look up.'); }
+          });
+        }, 10000);
+      }, function () { tell('Could not ask for the paper. Check the connection.'); });
+    }
     btn.onclick = function () { box.classList.toggle('open'); draw(); };
     box.onclick = function (e) {
       var g = e.target.getAttribute('data-g'), k = e.target.getAttribute('data-k');
       if (!g) return;
       if (g === 'yeti') { try { MP.scene.yeti.debug(k); } catch (err) {} return; }
+      if (g === 'blue') { try { MP.scene.blue.debug(k); } catch (err) {} return; }
       if (g === 'note') { Porch.deliver({ id: 'sim-' + Date.now(), from: 'the Simulator', body: 'This is a pretend note, to see the cardinal arrive.', photos: [], voice: null, seconds: 0 }); return; }
-      if (g === 'real') { pick = { time: 'now', season: 'now', weather: 'now' }; } else pick[g] = k;
+      if (g === 'paper') { pressSample = true; pressShown = null; Porch.setEditions([]); Porch.setPress(SAMPLE_PRESS); box.classList.remove('open'); return; }
+      if (g === 'fetch') { fetchPress(); return; }
+      if (g === 'real') { pressSample = false; loadPress(); pick = { time: 'now', season: 'now', weather: 'now' }; } else pick[g] = k;
       apply(); draw();
     };
     document.addEventListener('fullscreenchange', function () { var f = !!document.fullscreenElement; btn.style.display = f ? 'none' : ''; if (f) box.classList.remove('open'); });
@@ -189,6 +247,8 @@
   // ---- the cardinal brings what the family sent ----
   PorchData.init().then(function () {
     loadLetters();
+    loadPress();
+    setInterval(function () { if (!document.hidden) loadPress(); }, PRESS_EVERY);
     PorchData.watch(function (msg) { say(''); Porch.deliver(msg); },
                     function (e) { say(e.code === '42P01' || e.code === 'PGRST205' ? 'The porch is not set up yet (run migration 032 in Supabase).' : ''); });
   }, function () { say('Could not find your family. Check the connection and open this again.'); });
