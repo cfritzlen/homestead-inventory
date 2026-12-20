@@ -1,10 +1,11 @@
 /*
-  scene.js — FRAME. Makes the drawn scene follow time, season and weather, and moves
-  Yeti and the cardinal.
+  scene.js — FRAME. Makes the scene follow time, season and weather, and moves Yeti and
+  the cardinal.
   Holds:
-    MP.scene.init(svg, stage)       builds the artwork (via MP.art) and caches elements
-    MP.scene.update(cond, dtSec)    sky colours, sun, moon, stars, light tints, lantern,
-                                    windows, mist, clouds, snow build-up, particles
+    MP.scene.init(svg, stage)       builds the scene (via MP.art), preloads the paintings
+    MP.scene.update(cond, dtSec)    sky colours, sun, moon, stars, day/night cross-fade of
+                                    the paintings, the season's view, the evening wash,
+                                    lantern, mist, clouds, particles
     MP.scene.yeti                   Yeti's states: asleep, resting, alert, watching, farewell
     MP.scene.bird                   the cardinal: flyIn, flyOut, envelope on the rail
   Depends on MP.astro, MP.art and MP.fx (weather-fx.js). Only transform and opacity are
@@ -13,7 +14,7 @@
 (function () {
   'use strict';
   var MP = window.MP = window.MP || {};
-  var A, $ = {}, stage, lastKey = '', reduced = false;
+  var A, G, $ = {}, stage, art, lastKey = '', reduced = false;
 
   // ---------- colour helpers ----------
   function hex(c) { return [parseInt(c.substr(1, 2), 16), parseInt(c.substr(3, 2), 16), parseInt(c.substr(5, 2), 16)]; }
@@ -24,6 +25,7 @@
   }
   function mix(c1, c2, t) { var a = hex(c1), b = hex(c2); return toHex([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t]); }
   function clamp(v, a, b) { return v < a ? a : v > b ? b : v; }
+  function smooth(t) { return t * t * (3 - 2 * t); }
   function grey(c, amount, dark) {
     var a = hex(c), l = (a[0] * 0.3 + a[1] * 0.55 + a[2] * 0.15) * dark;
     return mix(c, toHex([l * 0.97, l, l * 1.04]), amount);
@@ -53,9 +55,10 @@
     [25, '#3b78c4', '#7aaee0', '#b9d6ec', '#dceaf0'],
     [90, '#2d6cbf', '#6aa3dd', '#a9cdea', '#d0e4ef']
   ];
-  // Light laid over the land and the porch: [alt, colour, opacity]
-  var TINT_AM = [[-90, '#0a1636', 0.6], [-12, '#0d1a40', 0.56], [-6, '#2a2a5c', 0.42], [-2, '#6a3a6a', 0.26], [2, '#c8643a', 0.18], [6, '#e09040', 0.1], [15, '#f0c070', 0.04], [30, '#ffffff', 0]];
-  var TINT_PM = [[-90, '#0a1636', 0.6], [-12, '#0d1a40', 0.56], [-6, '#3a2a5a', 0.42], [-2, '#8a3a50', 0.28], [2, '#d0602a', 0.3], [6, '#e88a30', 0.24], [12, '#f0a040', 0.14], [20, '#f0b060', 0.05], [30, '#ffffff', 0]];
+  // A light colour wash over the paintings at dawn and dusk: [alt, colour, opacity].
+  // The dark itself comes from the night paintings, so the wash is gone by full night.
+  var WASH_AM = [[-90, '#1a2050', 0], [-9, '#2a2a5c', 0], [-5, '#6a3a6a', 0.1], [-1, '#c8643a', 0.14], [3, '#e09040', 0.12], [8, '#f0c070', 0.06], [16, '#ffffff', 0]];
+  var WASH_PM = [[-90, '#1a2050', 0], [-9, '#3a2a5a', 0], [-5, '#8a3a50', 0.12], [-1, '#d0602a', 0.18], [3, '#e88a30', 0.16], [8, '#f0a040', 0.1], [14, '#f0b060', 0.04], [22, '#ffffff', 0]];
 
   function sample(keys, alt, n) {
     for (var i = 1; i < keys.length; i++) {
@@ -72,18 +75,21 @@
   var GREY = { clear: 0, partly: 0.12, mist: 0.45, overcast: 0.62, rain: 0.72, storm: 0.84, snow: 0.58 };
   var DARK = { clear: 1, partly: 1, mist: 0.98, overcast: 0.9, rain: 0.8, storm: 0.66, snow: 0.94 };
 
+  // Sun and moon on screen. Altitude 0 sits on the far ridge (about y 330); the hill on
+  // the left is higher, so low sun there rises from behind it.
   function sunScreen(alt, az) {
     var x = 960 + (az - 180) * (960 / 95);
     var s = Math.sin(Math.max(alt, -10) * Math.PI / 180);
-    var y = s >= 0 ? 500 - 430 * Math.pow(s, 0.8) : 500 - s * 600;
-    // keep the sun and moon out from behind the clock (top left) and the weather line (top right)
+    var y = s >= 0 ? 330 - 300 * Math.pow(s, 0.75) : 330 - s * 600;
+    // keep the sun and moon out from behind the clock, the weather line and the bell
     return [x, Math.max(y, skyFloor(x))];
   }
   function ramp(x, a, b) { return Math.max(0, Math.min(1, (x - a) / (b - a))); }
   function skyFloor(x) {
-    var clock = ramp(x, 60, 200) * (1 - ramp(x, 800, 940));
-    var wx = ramp(x, 1240, 1380);
-    return 60 + Math.max(clock * 210, wx * 150);
+    var clock = ramp(x, 200, 320) * (1 - ramp(x, 820, 940));
+    var wx = ramp(x, 1080, 1200) * (1 - ramp(x, 1600, 1640));
+    var bell = ramp(x, 1590, 1650);           // the bell hangs here: keep them below it
+    return 60 + Math.max(clock * 250, wx * 150, bell * 300);
   }
 
   function moonPath(p, r) {
@@ -93,21 +99,86 @@
       ' A' + rx.toFixed(1) + ',' + r + ' 0 0 ' + sweep + ' 0,' + (-r) + ' Z';
   }
 
-  var snowDepth = -1, flashTimer = 0, lastSeason = null;
+  // ---------- loading the paintings ----------
+  function loaded(root) {
+    var imgs = root.querySelectorAll ? root.querySelectorAll('img') : [root], list = [];
+    for (var i = 0; i < imgs.length; i++) {
+      list.push(new Promise(function (res) {
+        var im = imgs[i];
+        function done() { if (im.decode) im.decode().then(res, res); else res(); }
+        if (im.complete && im.naturalWidth) done();
+        else { im.addEventListener('load', done); im.addEventListener('error', res); }
+      }));
+    }
+    return Promise.all(list);
+  }
+
+  // ---------- the season's view ----------
+  // winter -> winter; spring -> thaw in March, otherwise spring; summer -> summer;
+  // autumn -> autumn in September and October, late fall in November.
+  // A season set without a matching month (the simulator) gets the plain view.
+  function viewFor(season, m) {
+    if (season === 'spring') return m === 3 ? 'thaw' : 'spring';
+    if (season === 'autumn') return m === 11 ? 'late-fall' : 'autumn';
+    return MP.art.VIEWS[season] ? season : 'winter';
+  }
+  var views = {}, viewNow = null, viewWant = null;
+  function setView(key) {
+    if (key === viewWant) return null;
+    viewWant = key;
+    var el = views[key];
+    if (!el) { el = views[key] = MP.art.viewEl(key); $.views.appendChild(el); }
+    return loaded(el).then(function () {
+      if (viewWant !== key) return;
+      // lift the new view to the top and fade it in over the old one, then let the old go
+      $.views.appendChild(el);
+      if (!viewNow || reduced) el.classList.add('instant'); // the first view is simply there
+      void el.offsetWidth;
+      el.classList.add('on');
+      viewNow = key;
+      setTimeout(function () {
+        if (viewNow !== key) return;
+        for (var k in views) {
+          if (k !== key && views[k]) { views[k].parentNode.removeChild(views[k]); views[k] = null; }
+        }
+      }, reduced ? 0 : 2600);
+    });
+  }
+
+  // Only the snowy porch is painted so far. When porch-day arrives, plug it in here:
+  // var PORCH = season === 'winter' ? 'porch-snow' : 'porch-day';
+  var PORCH = 'porch-snow';
+
+  var flashTimer = 0, ready = false;
 
   function init(svg, stageEl) {
-    A = MP.astro; stage = stageEl;
+    A = MP.astro; G = MP.art.GEO; stage = stageEl;
     try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { reduced = false; }
-    MP.art.buildScene(svg);
-    var ids = ['sk0', 'sk1', 'sk2', 'sk3', 'stars', 'constellation', 'moonG', 'moonLit', 'sunG', 'sunDisc', 'clouds', 'overcast',
-      'mist', 'landTint', 'porchTint', 'lampGlowG', 'lanternDark', 'winHalos', 'yeti', 'yHead', 'cardinal', 'cBird', 'cCarry', 'railEnvelope', 'mailLetters'];
+    art = MP.art.buildScene(svg);
+    // hidden until the first paintings are in, so nothing pops in
+    svg.classList.add('loading'); art.classList.add('loading');
+    var ids = ['sk0', 'sk1', 'sk2', 'sk3', 'stars', 'constellation', 'moonG', 'moonLit', 'sunG', 'sunDisc', 'clouds', 'overcast'];
     for (var i = 0; i < ids.length; i++) $[ids[i]] = svg.getElementById ? svg.getElementById(ids[i]) : document.getElementById(ids[i]);
+    ids = ['views', 'mist', 'porchArt', 'lanternLit', 'wash', 'lampGlowG', 'yeti', 'yPose', 'yBreath', 'cardinal', 'cBird', 'cCarry', 'railEnvelope', 'mailLetters'];
+    for (i = 0; i < ids.length; i++) $[ids[i]] = document.getElementById(ids[i]);
+    $.svg = svg;
     $.flash = document.getElementById('flash');
     MP.fx.init(document.getElementById('fx'), reduced);
     yeti.start();
   }
 
   function attr(el, name, val) { if (el && el.getAttribute(name) !== String(val)) el.setAttribute(name, val); }
+  function css(el, name, val) { if (el && el.style[name] !== String(val)) el.style[name] = val; }
+
+  // first update: load the current view and the pieces, then show the scene
+  function firstPaint(key) {
+    var p = setView(key) || Promise.resolve();
+    var all = Promise.all([p, loaded(art)]);
+    var timeout = new Promise(function (res) { setTimeout(res, 6000); });
+    Promise.race([all, timeout]).then(function () {
+      $.svg.classList.remove('loading'); art.classList.remove('loading');
+    });
+  }
 
   // cond: { y, m, d, minutes, season, weather, tempF }
   function update(cond, dt) {
@@ -116,10 +187,14 @@
     var morning = cond.minutes < times.noon;
     var w = cond.weather, g = GREY[w] || 0, dk = DARK[w] || 1;
     var alt = sun.alt;
-    var night = clamp((-alt - 4) / 8, 0, 1); // 0 day .. 1 full night
+    var night = clamp((-alt - 4) / 8, 0, 1); // 0 day .. 1 full night (sky)
     var day = clamp((alt + 6) / 14, 0, 1);
 
-    // stage classes for CSS (season, weather, lamp, dark windows)
+    // the paintings for this season
+    var vk = viewFor(cond.season, cond.m);
+    if (!ready) { ready = true; firstPaint(vk); } else setView(vk);
+
+    // stage classes for CSS (season, weather, lamp, dark)
     var cls = 's-' + cond.season + ' w-' + w + (alt < 3 ? ' lamp-on' : '') + (alt < -3 ? ' dark' : '') + (night > 0.6 ? ' night' : '');
     if (stage.getAttribute('data-cls') !== cls) {
       stage.className = 'stage ' + cls + (stage.className.indexOf('frame-only') >= 0 ? ' frame-only' : '');
@@ -132,18 +207,25 @@
       lastKey = key;
       var sk = sample(morning ? MORNING : EVENING, alt, 4);
       for (var i = 0; i < 4; i++) attr($['sk' + i], 'stop-color', grey(sk[i], g, dk));
-      var t = sample(morning ? TINT_AM : TINT_PM, alt, 2);
-      var tintCol = mix(t[0], '#4c5662', g * 0.5 * day), tintOp = t[1] + g * 0.16 * day + (w === 'storm' ? 0.08 : 0);
-      // the far land sits under the open sky and darkens faster than the porch
-      attr($.landTint, 'fill', tintCol); attr($.landTint, 'opacity', Math.min(0.74, tintOp * 1.4).toFixed(3));
-      attr($.porchTint, 'fill', tintCol); attr($.porchTint, 'opacity', Math.min(0.66, tintOp * 1.05).toFixed(3));
-      stage.style.setProperty('--tint', tintCol);
-      stage.style.setProperty('--tint-op', Math.min(0.62, tintOp).toFixed(3));
       var cloudCol = mix(grey(sk[1], 0.6, 1), '#ffffff', 0.25 + 0.55 * day);
       if (alt > -6 && alt < 8) cloudCol = mix(cloudCol, sk[3], 0.45);
-      attr($.clouds, 'fill', grey(cloudCol, g * 0.6, dk));
+      var puffCol = grey(cloudCol, g * 0.6, dk), stops = document.querySelectorAll('#scene .puffStop');
+      for (i = 0; i < stops.length; i++) attr(stops[i], 'stop-color', puffCol);
       attr($.overcast, 'fill', grey(mix(sk[1], '#9aa2aa', 0.55 * day), 0.7, dk * (0.5 + 0.5 * day)));
       attr($.sunDisc, 'fill', mix('#ff9c4a', '#fff6d8', clamp(alt / 14, 0, 1)));
+
+      // day and night paintings: the night image fades in from golden hour (sun 4
+      // degrees up) to full night (10 degrees down)
+      var nImg = smooth(clamp((4 - alt) / 14, 0, 1));
+      if (w === 'storm' || w === 'rain') nImg = Math.max(nImg, 0.18 * day);
+      art.style.setProperty('--night', nImg.toFixed(3));
+      attr(art, 'data-tod', nImg <= 0.001 ? 'day' : nImg >= 0.999 ? 'night' : 'mix');
+      // the dawn and dusk wash, greyed by the weather
+      var t = sample(morning ? WASH_AM : WASH_PM, alt, 2);
+      var washCol = mix(t[0], '#4c5662', clamp(g * day * 1.2, 0, 1));
+      var washOp = t[1] * (1 - g * 0.5) + g * 0.16 * day + (w === 'storm' ? 0.08 : 0);
+      css($.wash, 'backgroundColor', washCol);
+      css($.wash, 'opacity', washOp.toFixed(3));
     }
 
     // sun
@@ -154,18 +236,17 @@
     var moon = A.moonInfo(cond.y, cond.m, cond.d, cond.minutes);
     var mp = sunScreen(moon.alt, moon.az);
     attr($.moonG, 'transform', 'translate(' + mp[0].toFixed(1) + ',' + mp[1].toFixed(1) + ')');
-    var mPath = moonPath(moon.phase, 34);
-    attr($.moonLit, 'd', mPath);
+    attr($.moonLit, 'd', moonPath(moon.phase, 34));
     var mOp = moon.alt > -2 && moon.illum > 0.03 ? (0.35 + 0.65 * night) * (1 - g * 0.9) : 0;
     attr($.moonG, 'opacity', mOp.toFixed(2));
     // stars and the constellation
     var clearness = 1 - Math.min(1, g * 1.4);
     attr($.stars, 'opacity', (night * clearness).toFixed(2));
     attr($.constellation, 'opacity', (night > 0.9 && w === 'clear') ? '0.85' : '0');
-    // windows and lantern
-    attr($.winHalos, 'opacity', clamp(night * 1.3, 0, 1).toFixed(2));
-    attr($.lampGlowG, 'opacity', clamp((3 - alt) / 8, 0, 1).toFixed(2));
-    attr($.lanternDark, 'opacity', alt < 3 ? '0' : '0.82');
+    // the lantern: lit from a little before sunset
+    var lamp = clamp((3 - alt) / 8, 0, 1);
+    css($.lampGlowG, 'opacity', lamp.toFixed(2));
+    css($.lanternLit, 'opacity', lamp.toFixed(2));
     // overcast deck
     attr($.overcast, 'opacity', ({ overcast: 0.9, rain: 0.95, storm: 1, snow: 0.8, mist: 0.6 })[w] || 0);
     // mist: chosen weather, or a soft valley mist after dawn in the green seasons
@@ -173,15 +254,7 @@
     if (w === 'mist') mistOp = 0.95;
     else if (w === 'rain') mistOp = 0.3;
     else if (morning && cond.season !== 'winter' && (w === 'clear' || w === 'partly')) mistOp = 0.5 * clamp(1 - Math.abs(alt - 3) / 9, 0, 1);
-    attr($.mist, 'opacity', mistOp.toFixed(2));
-
-    // snow builds up while it snows; lingers in a winter cold snap; melts when warm
-    if (cond.season !== lastSeason) { lastSeason = cond.season; snowDepth = -1; }
-    if (snowDepth < 0) snowDepth = (w === 'snow' ? 0.65 : cond.season === 'winter' ? 0.5 : 0);
-    if (w === 'snow') snowDepth = Math.min(1, snowDepth + dt / 90);
-    else if (cond.tempF > 34) snowDepth = Math.max(0, snowDepth - dt / 40);
-    stage.style.setProperty('--snow-thin', clamp(snowDepth * 2.2, 0, 1).toFixed(2));
-    stage.style.setProperty('--snow-thick', clamp(snowDepth * 2 - 1, 0, 1).toFixed(2));
+    css($.mist, 'opacity', mistOp.toFixed(2));
 
     // particles
     MP.fx.set({
@@ -205,47 +278,50 @@
     }
 
     yeti.ambient(alt, w);
-    return { alt: alt, night: night, morning: morning, times: times, snowDepth: snowDepth };
+    return { alt: alt, night: night, morning: morning, times: times };
   }
 
-  function resetSnow() { snowDepth = -1; }
+  // The painted porch carries its own snow, so there is no snow to build up or reset.
+  function resetSnow() { }
 
   // ---------- Yeti ----------
+  // A small state machine. Each state names a pose; each pose names a painting. Until a
+  // pose is painted it falls back to 'resting', and the state is shown by transforms
+  // alone (css: #yeti.y-<state> #yPose, #yBreath).
+  // Expected later (porch/art/<name>-day.webp / -night.webp): yeti-blink, yeti-alert,
+  // yeti-watching, yeti-asleep, yeti-asleep-side, yeti-sitting, yeti-sitting-lookback,
+  // yeti-standing-rail, yeti-snow, and strips yeti-getup-strip (6 frames),
+  // yeti-stretch-strip (4), yeti-walk-strip (8), yeti-sit-strip (4),
+  // yeti-headturn-strip (4), yeti-ears-strip (3), yeti-tail-strip (4), yeti-shake-strip (5).
   var yeti = (function () {
-    var hold = null, base = 'resting', current = '', timers = [], weatherNow = 'clear';
+    var POSES = {               // pose -> painting (add entries as paintings arrive)
+      resting: 'yeti-resting'
+    };
+    var STATE_POSE = { asleep: 'asleep', resting: 'resting', alert: 'alert', watching: 'watching', farewell: 'alert' };
+    var hold = null, base = 'resting', current = '', poseNow = '', els = {};
+    function showPose(pose) {
+      if (!POSES[pose]) pose = 'resting';
+      if (pose === poseNow) return;
+      poseNow = pose;
+      if (!els[pose]) {
+        var d = document.createElement('div');
+        d.className = 'yPoseImg';
+        d.innerHTML = MP.art.pair(POSES[pose]);
+        $.yBreath.appendChild(d);
+        els[pose] = d;
+      }
+      for (var k in els) els[k].classList.toggle('on', k === pose);
+    }
     function apply() {
       var s = hold || base;
       if (s === current) return;
       current = s;
-      var el = $.yeti;
-      el.setAttribute('class', 'y-' + s);
-    }
-    function later(fn, ms) { var id = setTimeout(fn, ms); timers.push(id); return id; }
-    function blink() {
-      if (current !== 'asleep' && !document.hidden) {
-        $.yeti.classList.add('blink');
-        setTimeout(function () { $.yeti.classList.remove('blink'); }, 190);
-      }
-      later(blink, 4000 + Math.random() * 5000);
-    }
-    function flick() {
-      if (current !== 'asleep' && !document.hidden) {
-        $.yeti.classList.add('flick');
-        setTimeout(function () { $.yeti.classList.remove('flick'); }, 800);
-      }
-      later(flick, 9000 + Math.random() * 12000);
-    }
-    function look() {
-      // now and then he watches the weather
-      if (current === 'resting' && (weatherNow === 'snow' || weatherNow === 'rain' || weatherNow === 'storm' || Math.random() < 0.3)) {
-        $.yeti.classList.add('lookup');
-        setTimeout(function () { $.yeti.classList.remove('lookup'); }, 4200);
-      }
-      later(look, 16000 + Math.random() * 14000);
+      showPose(STATE_POSE[s] || 'resting');
+      $.yeti.setAttribute('class', 'y-' + s);
     }
     return {
-      start: function () { apply(); if (!reduced) { later(blink, 3000); later(flick, 6000); later(look, 12000); } },
-      ambient: function (alt, w) { weatherNow = w; base = alt < -6 ? 'asleep' : 'resting'; apply(); },
+      start: function () { showPose('resting'); apply(); },
+      ambient: function (alt, w) { base = alt < -6 ? 'asleep' : 'resting'; apply(); },
       hold: function (s) { hold = s; apply(); },
       release: function () { hold = null; apply(); },
       state: function () { return current; }
@@ -253,14 +329,15 @@
   })();
 
   // ---------- the cardinal ----------
+  // One painting (perched, facing left). In flight he tilts along his path and bobs.
+  // Expected later: cardinal-fly-strip (6 frames), cardinal-fly-letter-strip,
+  // cardinal-land-strip (4), cardinal-hop-strip (3), cardinal-perched-tilt,
+  // cardinal-perched-letter, cardinal-asleep.
   var bird = (function () {
     var anim = null, perched = false;
-    function perchY() {
-      var d = Math.max(0, snowDepth);
-      return 584 - (d > 0 ? 8 * Math.min(1, d * 2.2) : 0) - 16 * clamp(d * 2 - 1, 0, 1);
-    }
-    function place(x, y, dir) {
-      $.cardinal.setAttribute('transform', 'translate(' + x.toFixed(1) + ',' + y.toFixed(1) + ') scale(' + (1.45 * dir) + ',1.45)');
+    function show(on) { css($.cardinal, 'opacity', on ? '1' : '0'); css($.cardinal, 'visibility', on ? 'visible' : 'hidden'); }
+    function place(x, y, dir, rot, bob) {
+      $.cardinal.style.transform = 'translate(' + x.toFixed(1) + 'px,' + (y + (bob || 0)).toFixed(1) + 'px) rotate(' + (rot || 0).toFixed(2) + 'deg) scale(' + dir + ',1)';
     }
     function bez(p0, p1, p2, p3, t) {
       var u = 1 - t;
@@ -269,24 +346,36 @@
     function fly(path, ms, ease, dir, done) {
       var token = anim = {};
       $.cBird.setAttribute('class', 'flying');
-      $.cardinal.setAttribute('opacity', '1');
+      show(true);
       if (reduced) { place(path[3][0], path[3][1], dir); done(); return; }
-      var t0 = null;
+      var t0 = null, px = null, py = null, rot = 0;
       function step(ts) {
         if (anim !== token) return; // a newer flight took over
         if (t0 === null) t0 = ts;
         var t = Math.min(1, (ts - t0) / ms), e = ease(t);
-        place(bez(path[0][0], path[1][0], path[2][0], path[3][0], e), bez(path[0][1], path[1][1], path[2][1], path[3][1], e), dir);
-        if (t < 1) MP.nextFrame(step); else { anim = null; done(); }
+        var x = bez(path[0][0], path[1][0], path[2][0], path[3][0], e), y = bez(path[0][1], path[1][1], path[2][1], path[3][1], e);
+        if (px !== null && (Math.abs(x - px) + Math.abs(y - py)) > 0.5) {
+          // nose up when climbing, down when diving; facing left (dir 1) nose up is clockwise
+          var climb = Math.atan2(py - y, Math.abs(x - px)) * 180 / Math.PI;
+          var target = clamp(climb * 0.55, -18, 18) * (dir === 1 ? 1 : -1);
+          rot += (target - rot) * 0.15;
+        }
+        px = x; py = y;
+        // a gentle bob for the wingbeats he does not have yet, calming as he lands
+        var calm = Math.min(1, (1 - t) * 4);
+        var bob = Math.sin(ts / 1000 * Math.PI * 2 * 2.6) * 5 * calm;
+        place(x, y, dir, rot * calm, bob);
+        if (t < 1) MP.nextFrame(step); else { anim = null; place(x, y, dir, 0, 0); done(); }
       }
       MP.nextFrame(step);
     }
+    function perchY() { return G.bird.perchY; }
     return {
       // envelope: true when it carries a letter in its beak
       flyIn: function (carry, done) {
-        $.cCarry.setAttribute('opacity', carry ? '1' : '0');
-        var y = perchY();
-        fly([[2090, 110], [1760, -30], [1450, y - 260], [1330, y]], 3400, function (t) { return 1 - Math.pow(1 - t, 2.4); }, 1, function () {
+        css($.cCarry, 'opacity', carry ? '1' : '0');
+        var y = perchY(), x = G.bird.perchX;
+        fly([[2100, 110], [1760, -30], [x + 120, y - 260], [x, y]], 3400, function (t) { return 1 - Math.pow(1 - t, 2.4); }, 1, function () {
           $.cBird.setAttribute('class', 'perched landing');
           perched = true;
           setTimeout(function () { $.cBird.setAttribute('class', 'perched'); }, 700);
@@ -294,27 +383,27 @@
         });
       },
       setDown: function () { // puts the envelope on the rail beside him
-        $.cCarry.setAttribute('opacity', '0');
-        $.railEnvelope.setAttribute('transform', 'translate(1262,' + (perchY() - 10).toFixed(0) + ') rotate(-6)');
-        $.railEnvelope.setAttribute('opacity', '1');
+        css($.cCarry, 'opacity', '0');
+        css($.railEnvelope, 'opacity', '1');
       },
-      pickUp: function () { $.railEnvelope.setAttribute('opacity', '0'); $.cCarry.setAttribute('opacity', '1'); },
-      clearRail: function () { $.railEnvelope.setAttribute('opacity', '0'); },
+      pickUp: function () { css($.railEnvelope, 'opacity', '0'); css($.cCarry, 'opacity', '1'); },
+      clearRail: function () { css($.railEnvelope, 'opacity', '0'); },
       flyOut: function (carry, done) {
-        $.railEnvelope.setAttribute('opacity', '0');
-        $.cCarry.setAttribute('opacity', carry ? '1' : '0');
-        var y = perchY();
+        css($.railEnvelope, 'opacity', '0');
+        css($.cCarry, 'opacity', carry ? '1' : '0');
+        var y = perchY(), x = G.bird.perchX;
         perched = false;
-        fly([[1330, y], [1420, y - 160], [1700, 40], [2120, -160]], 2900, function (t) { return t * t * (1.6 - 0.6 * t); }, -1, function () {
-          $.cardinal.setAttribute('opacity', '0');
+        fly([[x, y], [x + 90, y - 160], [1700, 40], [2140, -160]], 2900, function (t) { return t * t * (1.6 - 0.6 * t); }, -1, function () {
+          show(false);
           if (done) done();
         });
       },
+      hide: function () { anim = null; perched = false; show(false); },
       isPerched: function () { return perched; }
     };
   })();
 
-  function setLettersVisible(on) { if ($.mailLetters) $.mailLetters.setAttribute('opacity', on ? '1' : '0'); }
+  function setLettersVisible(on) { css($.mailLetters, 'opacity', on ? '1' : '0'); }
 
   MP.scene = { init: init, update: update, yeti: yeti, bird: bird, resetSnow: resetSnow, setLettersVisible: setLettersVisible };
 })();
