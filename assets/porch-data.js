@@ -129,6 +129,28 @@
     return r.data || [];
   }
 
+  // The Pollyanna Press: the newest editions, today's (or the last one written) first.
+  function pressDate(d) {
+    var p = String(d).split('-'), dt = new Date(+p[0], +p[1] - 1, +p[2]);
+    var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    return DAYS[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate();
+  }
+  async function press() {
+    var r = await global.Auth.client.from('porch_press').select('id,edition_date,headline,body,source_name,briefs')
+      .eq('household_id', hh).eq('status', 'published').order('edition_date', { ascending: false }).limit(8);
+    if (r.error) throw r.error;
+    return (r.data || []).map(function (e) {
+      return { id: e.id, day: e.edition_date, date: pressDate(e.edition_date), edition: 'Millerton edition', headline: e.headline,
+               body: e.body || [], source: e.source_name || '',
+               briefs: (e.briefs || []).map(function (b) { return { headline: b.headline, text: b.text, source: b.source_name || '' }; }) };
+    });
+  }
+  // Asks for today's paper to be written now (it takes a minute or two).
+  function pressNow(force) {
+    return global.Auth.client.functions.invoke('pollyanna-press', { body: { force: !!force } });
+  }
+
   global.PorchData = { init: init, watch: watch, landed: landed, opened: opened, hello: hello,
-                       voiceReply: voiceReply, letters: letters, open: ready };
+                       voiceReply: voiceReply, letters: letters, open: ready, press: press, pressNow: pressNow };
 })(window);

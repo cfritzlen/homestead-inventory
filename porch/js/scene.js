@@ -1,6 +1,6 @@
 /*
-  scene.js — FRAME. Makes the scene follow time, season and weather, and moves Yeti and
-  the cardinal.
+  scene.js — FRAME. Makes the scene follow time, season and weather, and moves Yeti, the
+  cardinal and Blue the cat.
   Holds:
     MP.scene.init(svg, stage)       builds the scene (via MP.art), preloads the paintings
     MP.scene.update(cond, dtSec)    sky colours, sun, moon, stars, day/night cross-fade of
@@ -12,8 +12,12 @@
                                     (alert, watching, farewell); debug(name) for testing
     MP.scene.bird                   the cardinal: flyIn, flyOut, the letter in his beak,
                                     the envelope on the rail
+    MP.scene.blue                   Blue the cat: her visits along the front of the porch,
+                                    and treats() (a tap on her dish): treats drop in, she
+                                    comes and eats them; debug(name) for testing
   Paintings that move are flip-book strips (MP.art.STRIPS) stepped by CSS steps().
-  ?fast=1 in the page address makes Yeti's day 30 times quicker, to watch it.
+  ?fast=1 in the page address makes Yeti's day (and the waits between Blue's visits) 30
+  times quicker, to watch it.
   Depends on MP.astro, MP.art and MP.fx (weather-fx.js). Only transform and opacity are
   animated; colours change only when the light really changes.
 */
@@ -215,13 +219,15 @@
     var ids = ['sk0', 'sk1', 'sk2', 'sk3', 'stars', 'constellation', 'moonG', 'moonLit', 'sunG', 'sunDisc', 'overcast'];
     for (var i = 0; i < ids.length; i++) $[ids[i]] = svg.getElementById ? svg.getElementById(ids[i]) : document.getElementById(ids[i]);
     ids = ['views', 'branches', 'mist', 'porchArt', 'lanternLit', 'wash', 'lampGlowG', 'yeti', 'yPose', 'yBreath', 'yWalk', 'yFlip', 'yScale',
-      'farYeti', 'fWalk', 'fFlip', 'fScale', 'cardinal', 'cBird', 'railEnvelope', 'mailLetters'];
+      'farYeti', 'fWalk', 'fFlip', 'fScale', 'cardinal', 'cBird', 'railEnvelope', 'mailLetters',
+      'blue', 'bWalk', 'bPose', 'dish', 'treats'];
     for (i = 0; i < ids.length; i++) $[ids[i]] = document.getElementById(ids[i]);
     $.svg = svg;
     $.flash = document.getElementById('flash');
     MP.fx.init(document.getElementById('fx'), reduced);
     yeti.start();
     setTimeout(bird.preload, 4500);
+    blue.start();
   }
 
   function attr(el, name, val) { if (el && el.getAttribute(name) !== String(val)) el.setAttribute(name, val); }
@@ -285,6 +291,9 @@
       art.style.setProperty('--night', nImg.toFixed(3));
       nImgNow = nImg;
       attr(art, 'data-tod', nImg <= 0.001 ? 'day' : nImg >= 0.999 ? 'night' : 'mix');
+      // Blue's layer is outside #art: it gets the same day and night
+      $.blue.style.setProperty('--night', nImg.toFixed(3));
+      attr($.blue, 'data-tod', art.getAttribute('data-tod'));
       todNight = nImg >= 0.999;
       // the dawn and dusk wash, greyed by the weather
       var t = sample(morning ? WASH_AM : WASH_PM, alt, 2);
@@ -446,13 +455,14 @@
   }
 
   // Slide an element along x (translateX) at a steady pace: a CSS animation, so it pauses
-  // with the page. Returns a promise; stopMoves() halts every slide where it is.
+  // with the page. Returns a promise; stopMoves() halts every slide where it is. who:
+  // whose slide it is ('yeti' when left out, or 'blue'), so each stops only their own.
   var moves = [];
   function xOf(el) {
     var m = /matrix\(([^)]+)\)/.exec(getComputedStyle(el).transform || '');
     return m ? parseFloat(m[1].split(',')[4]) : 0;
   }
-  function moveX(el, x0, x1, ms) {
+  function moveX(el, x0, x1, ms, who) {
     el.style.animation = 'none';
     el.style.transform = 'translateX(' + x1 + 'px)';
     if (reduced || ms <= 0 || x0 === x1) return Promise.resolve(x1);
@@ -461,7 +471,7 @@
       'from { transform: translateX(' + x0 + 'px); } to { transform: translateX(' + x1 + 'px); }');
     el.style.animation = name + ' ' + (ms / 1000).toFixed(3) + 's linear forwards';
     return new Promise(function (res) {
-      var mv = { el: el, done: false };
+      var mv = { el: el, done: false, who: who || 'yeti' };
       function end(x) {
         if (mv.done) return;
         mv.done = true;
@@ -478,7 +488,10 @@
       moves.push(mv);
     });
   }
-  function stopMoves() { var m = moves.slice(); for (var i = 0; i < m.length; i++) m[i].stop(); }
+  function stopMoves(who) {
+    var m = moves.filter(function (v) { return v.who === (who || 'yeti'); });
+    for (var i = 0; i < m.length; i++) m[i].stop();
+  }
 
   // ---------- Yeti ----------
   // Lying on his blanket he is one of the lying paintings (all the same framing), with
@@ -1093,7 +1106,259 @@
     };
   })();
 
+  // ---------- Blue ----------
+  // Blue, the family's small silver cat. She has two strips (MP.art.STRIPS, both the same
+  // box): blue-walk, a six-frame stride, and blue-sit, five sitting poses (POSE below);
+  // one is shown at a time in #bPose, cross-faded, and turned to face the way she goes.
+  // She walks along the very front of the porch, in front of Yeti. A visit: in from
+  // either side and across; half the time she stops beside the blanket, sits and looks at
+  // the room for a while first. The first visit comes 10 to 35 seconds after the page
+  // opens, then 2 to 7 minutes pass between visits.
+  // treats() (a tap on her dish): treats drop into the dish; she comes in (or over, if
+  // she is already here), sits at the dish and eats them one at a time, looks at the room
+  // and goes. While treats are in the dish another tap does nothing.
+  // MP.scene.blue.debug('visit' | 'sit' | 'pass' | 'treats', side) runs one now ('sit'
+  // and 'pass': a visit with or without the stop; side 'left' or 'right': where from).
+  var blue = (function () {
+    var POSE = { side: 0, three: 1, front: 2, dip: 3, eat: 4 };   // frames of blue-sit
+    var OFF_L = -180, OFF_R = 2100;      // out of the picture on either side
+    var STRIDE = 165, WALK_FPS = 7;      // stage px a walk cycle (6 frames), so feet do not slide
+    var SIT_X = [950, 1000];             // where she stops to sit: the near end of the blanket
+    var EAT_X = 1012;                    // sitting here, facing right, her nose is over the dish
+    var items = {}, cur = null, z = 1;
+    var X = OFF_L, dir = 1, where = 'off';           // off / walk / sit
+    var R = 0, stepP = Promise.resolve(), waits = [], nextT = null;
+    var left = 0;                        // treats in the dish
+
+    function item(k) {
+      if (items[k]) return items[k];
+      var name = k === 'walk' ? 'blue-walk' : 'blue-sit', d = document.createElement('div'), it = { key: k, el: d };
+      var box = MP.art.stripEl(name);
+      d.className = 'bItem';
+      d.style.transformOrigin = MP.art.BLUE.footX + 'px 0';
+      d.appendChild(box);
+      it.strip = player(box, MP.art.STRIPS[name]);
+      if (k !== 'walk') it.strip.show(POSE[k]);
+      $.bPose.appendChild(d);
+      items[k] = it;
+      return it;
+    }
+    function ready(it) {
+      return Promise.race([loaded(it.el), new Promise(function (r) { setTimeout(r, 2500); })]);
+    }
+    function place() { $.bWalk.style.animation = 'none'; $.bWalk.style.transform = 'translateX(' + X + 'px)'; }
+    function classes() {
+      var sat = !!cur && cur.key !== 'walk';
+      $.blue.classList.toggle('here', !!cur);
+      $.blue.classList.toggle('sat', sat);
+      $.bPose.classList.toggle('sitting', sat && cur.key !== 'dip' && cur.key !== 'eat');
+    }
+    // Show one pose (or the walk, or nothing), facing the way she faces now, fading it in
+    // over the one before (ms). wait false: do not wait for the fade.
+    function show(k, ms, wait) {
+      var it = k ? item(k) : null;
+      return (it ? ready(it) : Promise.resolve()).then(function () {
+        if (it) it.el.style.transform = dir < 0 ? 'scaleX(-1)' : '';
+        if (it === cur) return;
+        var prev = cur;
+        cur = it;
+        if (it) {
+          it.el.style.zIndex = ++z;
+          it.el.style.transition = ms ? 'opacity ' + ms + 'ms ease' : 'none';
+          void it.el.offsetWidth;
+          it.el.classList.remove('out');
+          it.el.classList.add('on');
+        }
+        if (prev) {
+          if (ms) {
+            // as with Yeti: the old pose goes in the second half of the fade
+            prev.el.style.transition = 'opacity ' + (it ? ms / 2 : ms) + 'ms ease' + (it ? ' ' + ms / 2 + 'ms' : '');
+            prev.el.classList.add('out');
+            setTimeout(function () { if (cur !== prev) prev.el.classList.remove('on'); prev.el.classList.remove('out'); }, ms + 30);
+          } else prev.el.classList.remove('on', 'out');
+        }
+        classes();
+        if (ms && wait !== false) return new Promise(function (r) { setTimeout(r, ms); });
+      });
+    }
+
+    // ---- waits and steps that a tap on the dish (or a debug call) can cut short ----
+    function sleep(ms) {
+      return new Promise(function (res) {
+        var w = { res: res };
+        w.t = later(ms, function () { waits = waits.filter(function (x) { return x !== w; }); res(); });
+        waits.push(w);
+      });
+    }
+    function cancel() {
+      R++;
+      var w = waits; waits = [];
+      for (var i = 0; i < w.length; i++) { clearTimeout(w[i].t); w[i].res(); }
+      stopMoves('blue');
+      clearTimeout(nextT);
+    }
+    // run steps one after another while this is still what she is doing; a new run()
+    // starts once the step under way has come to rest
+    function run(steps) {
+      var p = stepP;
+      cancel();
+      var id = R;
+      p = p.then(function () { });
+      steps.forEach(function (fn) {
+        p = p.then(function () {
+          if (id !== R) return;
+          stepP = Promise.resolve(fn()).catch(function (e) { if (window.console) console.error(e); });
+          return stepP;
+        });
+      });
+      return p;
+    }
+
+    // ---- walking, turning, coming and going ----
+    // She turns by way of the front-facing pose: stops, faces the room, goes the other way.
+    function face(d) {
+      if (d === dir || !cur || reduced) { dir = d; return Promise.resolve(); }
+      return show('front', 240).then(function () { return sleep(450); }).then(function () { dir = d; });
+    }
+    function walkTo(x1) {
+      if (Math.abs(x1 - X) < 2) return Promise.resolve();
+      var id = R;
+      return face(x1 > X ? 1 : -1).then(function () {
+        if (id !== R) return;
+        if (reduced) { X = x1; place(); return; }  // she does not walk: she is simply there
+        var w = item('walk');
+        return ready(w).then(function () {
+          if (id !== R) return;
+          where = 'walk';
+          w.strip.play({ loop: true, fps: WALK_FPS });
+          show('walk', cur ? 200 : 0, false);
+          return moveX($.bWalk, X, x1, Math.abs(x1 - X) / (STRIDE * WALK_FPS / 6) * 1000, 'blue');
+        }).then(function (x) {
+          if (x == null) return;
+          X = x;
+          w.strip.stop();
+        });
+      });
+    }
+    function enter(from) {            // from 1: the left side, -1: the right
+      X = from > 0 ? OFF_L : OFF_R;
+      dir = from;
+      where = 'walk';
+      place();
+      return show(null, 0);
+    }
+    function gone() {
+      where = 'off';
+      return show(null, reduced ? 0 : 200).then(function () { X = OFF_L; place(); plan(mins(2, 7)); });
+    }
+    function pose(k, ms, hold) {
+      return function () { where = 'sit'; return show(k, ms).then(function () { return sleep(hold); }); };
+    }
+    // sitting: side-on as she stops, round to the room and back a few times, side-on again
+    function sitSteps(ms) {
+      var steps = [pose('side', 240, 350), pose('three', 280, rand(700, 1300))];
+      while (ms > 0) {
+        var look = Math.min(ms, rand(3500, 6000));
+        steps.push(pose('front', 280, look));
+        ms -= look;
+        steps.push(pose('three', 280, ms > 0 ? rand(1500, 2500) : rand(600, 1000)));
+      }
+      steps.push(pose('side', 240, 300));
+      return steps;
+    }
+    // sit: true always stops, false never, otherwise half the time
+    function visitSteps(from, sit) {
+      from = from || (Math.random() < 0.5 ? 1 : -1);
+      if (sit == null) sit = Math.random() < 0.5;
+      var steps = [function () { return where === 'off' ? null : show(null, 300); }, function () { return enter(from); }];
+      if (sit || reduced) {
+        steps.push(function () { return walkTo(rand(SIT_X[0], SIT_X[1])); });
+        steps = steps.concat(sitSteps(rand(8000, 24000) / Math.min(FAST, 3)));
+      }
+      steps.push(function () { return walkTo(from > 0 ? OFF_R : OFF_L); }, gone);
+      return steps;
+    }
+    // the next visit, unless she is busy, a panel is open or a note is waiting to be opened
+    function plan(ms) {
+      clearTimeout(nextT);
+      nextT = later(ms, function () {
+        var bar = document.getElementById('noteBar');
+        if (where !== 'off' || left || stage.classList.contains('panel-open') || (bar && !bar.classList.contains('hidden'))) plan(20000);
+        else run(visitSteps());
+      });
+    }
+
+    // ---- treats ----
+    function treatEls() { return $.treats ? $.treats.children : []; }
+    function clearTreats() {
+      var t = treatEls();
+      for (var i = 0; i < t.length; i++) t[i].className = 'treat';
+      left = 0;
+    }
+    function drop() {
+      var t = treatEls();
+      for (var i = 0; i < t.length; i++) { t[i].className = 'treat'; void t[i].offsetWidth; t[i].className = 'treat in'; }
+      left = t.length;
+      if (MP.sound && MP.sound.treats) MP.sound.treats();
+    }
+    function eatOne(i) {
+      return [
+        function () { return show('eat', 200).then(function () { return sleep(rand(380, 520)); }); },
+        function () { var t = treatEls()[i]; if (t) t.className = 'treat gone'; left--; return sleep(260); },
+        function () { return show('dip', 200).then(function () { return sleep(rand(520, 820)); }); }   // head up a little while she chews
+      ];
+    }
+    function treatSteps() {
+      var n = treatEls().length, steps = [
+        function () { return sleep(where === 'off' ? 1500 : 900); },   // they land; she hears them
+        function () { if (where === 'off') return enter(Math.random() < 0.5 ? 1 : -1); },
+        function () { return walkTo(EAT_X); },
+        function () {                                                  // the dish is on her right
+          var turned = dir < 0;
+          return face(1).then(function () { if (turned) return pose('three', 260, 350)(); });
+        },
+        pose('side', 240, 500),
+        pose('dip', 220, 450)                                          // a look, a sniff
+      ];
+      for (var i = 0; i < n; i++) steps = steps.concat(eatOne(i));
+      // done: she sits up, looks at the room for a few seconds, and goes off either way
+      // (to the left straight from facing the room, which is how she turns)
+      steps.push(function () { left = 0; },
+        pose('side', 260, 700), pose('three', 280, 800), pose('front', 280, rand(3500, 5000)),
+        function () {
+          if (Math.random() < 0.5) return walkTo(OFF_L);
+          return pose('three', 280, 500)().then(pose('side', 240, 250)).then(function () { return walkTo(OFF_R); });
+        }, gone);
+      return steps;
+    }
+    function treats() {
+      if (left) return false;         // still some in the dish
+      drop();
+      run(treatSteps());
+      return true;
+    }
+
+    return {
+      start: function () {
+        place();
+        plan(rand(10, 35) * 1000 / FAST);
+        // her strips load quietly once the scene is up
+        setTimeout(function () { item('walk'); for (var k in POSE) item(k); }, 5000);
+      },
+      treats: treats,
+      state: function () { return { where: where, x: Math.round(X), facing: dir, pose: cur ? cur.key : null, treats: left }; },
+      debug: function (name, side) {
+        var from = side === 'left' ? 1 : side === 'right' ? -1 : 0;
+        if (name === 'treats') return treats() ? name : 'treats are still in the dish';
+        if (name !== 'visit' && name !== 'sit' && name !== 'pass') return 'unknown: visit, sit, pass, treats';
+        clearTreats();
+        run(visitSteps(from, name === 'visit' ? null : name === 'sit'));
+        return name;
+      }
+    };
+  })();
+
   function setLettersVisible(on) { css($.mailLetters, 'opacity', on ? '1' : '0'); }
 
-  MP.scene = { init: init, update: update, yeti: yeti, bird: bird, resetSnow: resetSnow, setLettersVisible: setLettersVisible };
+  MP.scene = { init: init, update: update, yeti: yeti, bird: bird, blue: blue, resetSnow: resetSnow, setLettersVisible: setLettersVisible };
 })();

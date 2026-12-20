@@ -4,8 +4,10 @@
   <svg id="scene">, and the painted scene laid over it as HTML layers in <div id="art">
   (made here, right after the svg): painted clouds drifting in the sky, the view of the
   hillside and pond for each season, the season's branch, the timber porch (snowy or dry),
-  the bell, the blanket, Yeti, the cardinal, the coop and the chairs by the pond, mist,
-  the evening wash and the lantern glow. Also the table of flip-book strips (STRIPS) and
+  the bell, the blanket, Yeti, the cardinal, Blue's treat dish, the coop and the chairs by
+  the pond, mist, the evening wash and the lantern glow; and Blue the cat's own layer
+  (<div id="blue">, over the on-screen buttons, since she walks along the very front of
+  the porch). Also the table of flip-book strips (STRIPS) and
   the strip box (stripEl) that scene.js plays. Every painting comes as a day and a night image
   (porch/art/<name>-day.webp and <name>-night.webp, made by porch/art/build-art.py);
   scene.js cross-fades them by the height of the sun.
@@ -92,7 +94,8 @@
   // s, x, y: how the box is shown in its group (scale, then the box's top-left in the
   // group's own pixels). Groups: 'lie' = the #yeti box (840x553), 'stand' = the #yeti box
   // too (standing Yeti is the lying dog at 1.55x, see build-art.py), 'far' = the far Yeti's
-  // feet, 'bird' = the cardinal's feet (fly: the point under his breast).
+  // feet, 'bird' = the cardinal's feet (fly: the point under his breast), 'blue' = Blue's
+  // box (see BLUE below).
   var STAND = { s: 1.55, x: -116, y: -193 };
   var STRIPS = {
     'yeti-ears':           { n: 3, fw: 840, fh: 553, g: 'lie' },
@@ -108,10 +111,26 @@
     'cardinal-fly-letter': { n: 6, fw: 291, fh: 212, g: 'bird', x: -132, y: -146 },
     'cardinal-land':       { n: 4, fw: 263, fh: 278, g: 'bird', x: -104, y: -203 },  // last frame = perched
     'cardinal-land-letter': { n: 4, fw: 263, fh: 278, g: 'bird', x: -104, y: -203 },
-    'cardinal-hop':        { n: 3, fw: 218, fh: 224, g: 'bird', x: -95, y: -187 }
+    'cardinal-hop':        { n: 3, fw: 218, fh: 224, g: 'bird', x: -95, y: -187 },
+    'blue-walk':           { n: 6, fw: 317, fh: 213, g: 'blue' },  // one stride a cycle, facing right
+    // sitting side-on, three-quarter, facing the viewer; head lowered, head down to eat
+    'blue-sit':            { n: 5, fw: 317, fh: 213, g: 'blue' }
   };
   // the far Yeti: shown at 0.42, his feet are at (66, 92) in the 136x100 frame
   var FAR = { s: 0.42, footX: 66, footY: 92 };
+
+  // Blue the cat: every frame of both her strips is the same box, stored at the size she
+  // is shown at. (footX, footY) is the point on the floor under the middle of her body;
+  // floorY is where that point stands on the porch boards (stage pixels).
+  var BLUE = { footX: 136, footY: 204, floorY: 1056 };
+  // Her treat dish, drawn by build-art.py (116x58; the middle of its rim is at 58,22),
+  // on the boards at the foot of the letterbox post, between the blanket and the paper's
+  // ticket, a little further back than the line Blue walks along, so she passes in front
+  // of it. box: the tap target (stage pixels); at: the drawing's top-left inside the box.
+  // TREATS: where each treat lies in the drawing [x, y, turn in degrees, scale], in the
+  // order she eats them (she sits to the left of the dish).
+  var DISH = { box: [1069, 972, 132, 100], at: [8, 9], w: 116, h: 58 };
+  var TREATS = [[46, 23, -8, 1], [59, 18, 14, 0.92], [66, 28, 4, 1.04], [79, 21, -16, 0.96], [88, 27, 10, 0.9]];
 
   // A strip box: an overflow-hidden window with the reel (day and night images side by
   // side) inside, so both images always show the same frame. scene.js moves the reel.
@@ -244,8 +263,41 @@
       '<div id="cardinal" class="hot" role="button" aria-label="Open the letter">' +
       '<div id="cBird" class="perched" style="transform-origin:0 0"></div>' +
       '<div class="cHit"></div></div>' +
+      // Blue's dish: the saucer, the treats (scene.js drops them and takes them away), and
+      // the near side of the saucer again on top, so the treats lie inside it
+      '<div id="dish" class="hot" role="button" aria-label="Put out treats for Blue" style="left:' + DISH.box[0] + 'px;top:' + DISH.box[1] + 'px;width:' + DISH.box[2] + 'px;height:' + DISH.box[3] + 'px">' +
+      '<div class="dishArt" style="left:' + DISH.at[0] + 'px;top:' + DISH.at[1] + 'px">' + pair('dish', ' width="' + DISH.w + '" height="' + DISH.h + '"') +
+      '<div id="treats">' + treats() + '</div>' +
+      '<div class="dishFront">' + pair('dish-front', ' width="' + DISH.w + '" height="' + DISH.h + '"') + '</div></div></div>' +
       '<div id="wash"></div>' +
       '<div id="lampGlowG"><div class="lampFlicker"></div><div class="lampSpill"></div></div>';
+  }
+
+  function treats() {
+    var out = '';
+    for (var i = 0; i < TREATS.length; i++) {
+      var t = TREATS[i];
+      out += '<span class="treat" style="left:' + (t[0] - 9) + 'px;top:' + (t[1] - 7) + 'px;animation-delay:' + (i * 0.11).toFixed(2) + 's">' +
+        '<span class="tTurn" style="transform:rotate(' + t[2] + 'deg) scale(' + t[3] + ')">' + pair('treat', ' width="18" height="14"') + '</span></span>';
+    }
+    return out;
+  }
+
+  // Blue's layer: #bWalk is the point under her on the floor (scene.js slides it along
+  // the porch); her soft shadow and #bPose, the frame box that scene.js fills with her
+  // strips, hang from it.
+  function blueLayer(stageEl) {
+    var d = document.getElementById('blue');
+    if (!d) {
+      d = document.createElement('div');
+      d.id = 'blue';
+      // over the note bar and the ticket, under the panels
+      var panels = document.getElementById('panels');
+      if (panels && panels.parentNode === stageEl) stageEl.insertBefore(d, panels); else stageEl.appendChild(d);
+    }
+    d.innerHTML = '<div id="bWalk" style="top:' + BLUE.floorY + 'px"><div class="bShadow"></div>' +
+      '<div id="bPose" style="left:' + (-BLUE.footX) + 'px;top:' + (-BLUE.footY) + 'px;width:' + STRIPS['blue-walk'].fw + 'px;height:' + STRIPS['blue-walk'].fh + 'px;transform-origin:' + BLUE.footX + 'px ' + BLUE.footY + 'px"></div></div>';
+    return d;
   }
 
   // ---------- full scene ----------
@@ -259,6 +311,7 @@
       svg.parentNode.insertBefore(art, svg.nextSibling);
     }
     art.innerHTML = paintings();
+    blueLayer(svg.parentNode);
     return art;
   }
 
@@ -332,5 +385,5 @@
 
   MP.art = { buildScene: buildScene, icons: icons, rng: rng, viewEl: viewEl, VIEWS: VIEWS, GEO: GEO, pair: pair, solo: solo,
     branchEl: branchEl, BRANCH_FOR: BRANCH_FOR,
-    STRIPS: STRIPS, STAND: STAND, FAR: FAR, stripEl: stripEl, base: ART };
+    STRIPS: STRIPS, STAND: STAND, FAR: FAR, BLUE: BLUE, DISH: DISH, stripEl: stripEl, base: ART };
 })();

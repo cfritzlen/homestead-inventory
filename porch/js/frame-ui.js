@@ -13,9 +13,12 @@
                                 { y, m, d, minutes } in Millerton clock time, or null for the
                                 real time. Any field left out keeps its value.
     Porch.getConditions()       current conditions plus today's sunrise and sunset
-    Porch.setPress(edition)     { date, edition, headline, body: [paragraphs], note, signed, sample }
+    Porch.setPress(edition)     { id, date, edition, headline, body: [paragraphs], source, briefs: [{headline, text, source}],
+                                  note, signed, sample, read }  (briefs or note fills the side column)
     Porch.setEditions(list)     earlier editions (same shape)
     Porch.estimateTempF(season, weather, minutes, date)
+    Porch.treats()              the same as a tap on Blue's dish: treats drop in and the cat
+                                comes to eat them (false while treats are still in the dish)
   Callbacks a host page may set (all optional):
     Porch.onLanded(id)  Porch.onOpened(id)  Porch.onHello(id)  (id is null when she starts it)
     Porch.onVoiceReply(id, blobOrNull, seconds)  Porch.onLettersOpen()  Porch.onPressOpen()
@@ -505,11 +508,39 @@
   // ---------- Pollyanna Press ----------
   var press = null, editions = [];
   function setPress(e) {
+    var was = press && (press.id || press.date);
     press = e ? JSON.parse(JSON.stringify(e)) : null;
-    if (ticket) ticket.style.display = press ? '' : 'none';
+    if (!ticket) return;
+    ticket.style.display = press ? '' : 'none';
+    if (press && press.read) ticket.classList.add('read');
+    else if (press && (press.id || press.date) !== was) ticket.classList.remove('read');   // a new edition is unread
   }
   function setEditions(list) { editions = list || []; }
   function canSpeak() { try { return 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function'; } catch (e) { return false; } }
+
+  // Beside the lead story: the day's short items, or a family member's note.
+  function pressAside(ed) {
+    var i, b, h = '';
+    if (ed.briefs && ed.briefs.length) {
+      for (i = 0; i < ed.briefs.length; i++) {
+        b = ed.briefs[i];
+        h += '<div class="brief"><h3>' + esc(b.headline) + '</h3><p>' + esc(b.text) + '</p>' +
+          (b.source ? '<p class="news-src">' + esc(b.source) + '</p>' : '') + '</div>';
+      }
+      return '<aside class="why also"><div class="why-label">Also good today</div>' + h + '</aside>';
+    }
+    if (!ed.note) return '';
+    return '<aside class="why"><div class="why-label">Why I chose this</div><p class="hand">' + esc(ed.note) + '</p>' +
+      (ed.signed ? '<p class="hand sig">\u2014 ' + esc(ed.signed) + '</p>' : '') + '</aside>';
+  }
+  function pressSpeech(ed) {
+    var t = ed.headline + '. ' + ed.body.join(' ');
+    if (ed.briefs && ed.briefs.length) {
+      t += ' Also good today. ';
+      for (var i = 0; i < ed.briefs.length; i++) t += ed.briefs[i].headline + '. ' + ed.briefs[i].text + ' ';
+    } else if (ed.note) t += ' Why I chose this. ' + ed.note;
+    return t;
+  }
 
   function openPress(ed, isEarlier) {
     ed = ed || press;
@@ -521,9 +552,8 @@
       '<header class="mast"><div class="mast-rule"></div><h1>Pollyanna Press</h1>' +
       '<div class="edition-line"><span>' + esc(ed.edition || 'Millerton edition') + '</span><span>' + esc(ed.date) + '</span>' +
       (ed.sample ? '<span class="sample">Sample edition</span>' : '') + '</div><div class="mast-rule"></div></header>' +
-      '<div class="news-body"><article><h2>' + esc(ed.headline) + '</h2><div class="cols">' + paras + '</div></article>' +
-      '<aside class="why"><div class="why-label">Why I chose this</div><p class="hand">' + esc(ed.note) + '</p>' +
-      (ed.signed ? '<p class="hand sig">\u2014 ' + esc(ed.signed) + '</p>' : '') + '</aside></div>' +
+      '<div class="news-body"><article><h2>' + esc(ed.headline) + '</h2><div class="cols">' + paras + '</div>' +
+      (ed.source ? '<p class="news-src">Source: ' + esc(ed.source) + '</p>' : '') + '</article>' + pressAside(ed) + '</div>' +
       '<footer class="news-actions">' +
       (canSpeak() ? '<button type="button" class="btn ink" data-act="readAloud"><span>Read aloud</span></button>' : '') +
       (isEarlier ? '' : '<button type="button" class="btn ink-outline" data-act="editions"><span>Earlier editions</span></button>') +
@@ -547,7 +577,8 @@
     try {
       var synth = window.speechSynthesis;
       if (speaking) { synth.cancel(); speaking = false; btn.querySelector('span').textContent = 'Read aloud'; return; }
-      var ed = press, text = ed.headline + '. ' + ed.body.join(' ') + ' Why I chose this. ' + ed.note;
+      var at = -1; try { at = JSON.parse(panels.getAttribute('data-press')).i; } catch (e2) { /* today's */ }
+      var text = pressSpeech(at >= 0 && editions[at] ? editions[at] : press);
       var u = new window.SpeechSynthesisUtterance(text);
       u.rate = 0.92;
       u.onend = function () { speaking = false; try { btn.querySelector('span').textContent = 'Read aloud'; } catch (e) { /* gone */ } };
@@ -625,6 +656,7 @@
       setTimeout(openBell, reduced ? 0 : 450);
     });
     document.getElementById('letterbox').addEventListener('click', openLetters);
+    document.getElementById('dish').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) S.blue.treats(); });
     ticket.addEventListener('click', function () { openPress(); });
     panels.addEventListener('click', onPanelClick);
 
@@ -647,8 +679,10 @@
     },
     setPress: setPress,
     setEditions: setEditions,
+    getPress: function () { return press; },
     setPressNote: function (note, signed) { if (press) { press.note = note; press.signed = signed; ticket.classList.remove('read'); } },
     estimateTempF: estimateTempF,
+    treats: function () { return S.blue.treats(); },
     resetSnow: function () { S.resetSnow(); },
     reset: function () {
       closePanels(); hideBar(); clearTimeout(flow.linger);

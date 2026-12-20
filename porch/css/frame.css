@@ -1,9 +1,9 @@
 /*
   frame.css — FRAME. Everything inside the 1920x1080 stage: the painted layers and their
-  day/night cross-fade, Yeti's breathing and states, the cardinal, the bell, the lantern
-  glow, the flip-book strips, the clouds, the clock and weather line, the note
-  bar, the Pollyanna Press ticket, and the panels (voice note, postcard, written note,
-  bell, earlier letters, the paper).
+  day/night cross-fade, Yeti's breathing and states, the cardinal, Blue the cat and her
+  treat dish, the bell, the lantern glow, the flip-book strips, the clouds, the clock and
+  weather line, the note bar, the Pollyanna Press ticket, and the panels (voice note,
+  postcard, written note, bell, earlier letters, the paper).
   All sizes are in stage pixels (1920x1080); the stage is scaled to fit by frame-ui.js.
   Only transform and opacity are animated. No backdrop-filter, no nesting, no :has().
 */
@@ -151,8 +151,51 @@ body.reduced #yeti .yItem, body.reduced #farYeti { transition: opacity 1.2s ease
 #art .env { position: relative; display: block; }
 #art .env img { display: block; }
 
+/* ---------- Blue's treat dish (art.js; scene.js drops the treats and takes them away) ---------- */
+#dish { position: absolute; }
+#dish .dishArt { position: absolute; width: 116px; height: 58px; }
+#dish .dishFront, #treats { position: absolute; left: 0; top: 0; width: 116px; height: 58px; }
+#dish .pn { position: absolute; left: 0; top: 0; }
+#treats .treat { position: absolute; width: 18px; height: 14px; opacity: 0; }
+#treats .tTurn { position: absolute; left: 0; top: 0; width: 18px; height: 14px; }
+/* dropped: each falls in from above the dish, one after another (delay set by art.js) */
+#treats .treat.in { opacity: 1; animation: treatDrop 0.62s linear backwards; }
+#treats .treat.gone { opacity: 0; transition: opacity 0.22s ease; }
+@keyframes treatDrop {
+  0% { transform: translateY(-170px); opacity: 0; animation-timing-function: cubic-bezier(0.45, 0, 0.95, 0.6); }
+  14% { opacity: 1; }
+  74% { transform: translateY(0); animation-timing-function: ease-out; }
+  86% { transform: translateY(-5px); animation-timing-function: ease-in; }
+  100% { transform: translateY(0); }
+}
+
 /* the dawn and dusk wash, and grey weather (colour and opacity set by scene.js) */
 #wash { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0; background: #c8643a; }
+
+/* ---------- Blue the cat ----------
+   Her own layer over the note bar and the ticket (she walks along the very front of the
+   porch) and under the panels. scene.js slides #bWalk, shows one strip at a time in
+   #bPose and gives the layer the same --night and data-tod as #art. */
+#blue { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; pointer-events: none; --night: 0; }
+#blue img { display: block; -webkit-user-drag: none; }
+#blue .pn { opacity: var(--night); }
+#blue[data-tod="day"] .pn { display: none; }
+#blue[data-tod="night"] .pd { visibility: hidden; }
+#blue .strip { position: absolute; left: 0; top: 0; overflow: hidden; }
+#blue .strip .reel, #blue .reel img { position: absolute; left: 0; top: 0; }
+#bWalk { position: absolute; left: 0; width: 0; height: 0; transform: translateX(-400px); will-change: transform; }
+#bPose { position: absolute; }
+#bPose.sitting { animation: breathe 4.8s ease-in-out infinite; }
+#blue .bItem { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden; }
+#blue .bItem.on { opacity: 1; visibility: visible; }
+#blue .bItem.on.out { opacity: 0; }
+/* a small soft shadow on the boards under her, narrower when she sits */
+#blue .bShadow {
+  position: absolute; left: -104px; top: -10px; width: 208px; height: 20px; opacity: 0; transition: opacity 0.3s ease, transform 0.3s ease;
+  background: radial-gradient(closest-side, rgba(36, 20, 9, 0.5) 0%, rgba(36, 20, 9, 0.3) 55%, rgba(36, 20, 9, 0) 100%);
+}
+#blue.here .bShadow { opacity: 1; }
+#blue.sat .bShadow { transform: scaleX(0.74); }
 
 /* ---------- painted clouds by weather (art.js clouds(); the night look follows --night) ----------
    Fair clouds: a couple for clear, a few for partly cloudy. Cover clouds: overcast, mist,
@@ -394,6 +437,11 @@ body.reduced #yeti .yItem, body.reduced #farYeti { transition: opacity 1.2s ease
 .why { flex: 0 0 340px; border-left: 2px solid #b39a68; padding-left: 34px; }
 .why-label { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 34px; font-variant: small-caps; letter-spacing: 1px; border-bottom: 1px solid #b39a68; padding-bottom: 8px; margin-bottom: 14px; }
 .why .hand { font-size: 46px; line-height: 1.12; color: #2a2a3e; }
+.why.also { flex-basis: 470px; overflow: hidden; }
+.brief { margin: 0 0 16px; }
+.brief h3 { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 34px; line-height: 1.08; margin: 0 0 4px; }
+.brief p { font-size: 26px; line-height: 1.3; margin: 0; }
+.news-src { font-size: 22px; font-variant: small-caps; letter-spacing: 1px; color: #6b5a3c; margin: 6px 0 0; text-indent: 0; }
 .news-actions { display: flex; gap: 26px; justify-content: center; margin-top: 16px; flex: 0 0 auto; }
 .news-actions .btn { min-height: 104px; font-size: 46px; }
 

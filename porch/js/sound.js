@@ -5,6 +5,7 @@
   What you hear:
     - a brass bell when the bell is tapped
     - a cardinal's song when he lands with a message (MP.sound.arrive())
+    - a few soft ticks when treats drop into Blue's dish (MP.sound.treats())
     - weather behind it all: a light breeze, wind in snow, rain, thunder in a storm,
       crickets on warm clear nights
   Rules:
@@ -18,6 +19,7 @@
   API (all optional, the file wires itself up):
     MP.sound.arrive()            the cardinal's song
     MP.sound.bell()              the bell
+    MP.sound.treats()            treats dropping into the dish
     MP.sound.set({ on, volume }) remembered on this device; volume 0..1
   On screen: a small speaker button at the top of the porch opens big quieter / louder
   buttons with five dots; all the way down is off. The choice is remembered.
@@ -144,6 +146,22 @@
     for (i = 0; i < 5; i++) whistle(t + i * 0.13, 2000, 3300, 0.09, 0.1);
   }
 
+  // treats landing in a saucer: a few small, soft ticks, one for each (they fall 0.11 s
+  // apart and take about 0.45 s to land, as in frame.css treatDrop)
+  function treats() {
+    start();
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.45;
+    for (var i = 0; i < 5; i++) {
+      var o = ctx.createOscillator(), g = ctx.createGain(), s = t + i * 0.11;
+      o.type = 'sine';
+      o.frequency.setValueAtTime(2300 + Math.random() * 900, s); o.frequency.exponentialRampToValueAtTime(1500, s + 0.05);
+      g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.035, s + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.07);
+      o.connect(g); g.connect(master); o.start(s); o.stop(s + 0.09);
+    }
+  }
+
   // weather and time of day -> how loud each background layer should be
   function conditions() {
     if (!ctx || !window.Porch || !window.Porch.getConditions) return;
@@ -250,5 +268,5 @@
   function boot() { wire(); controls(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
-  MP.sound = { arrive: arrive, bell: bell, set: set, get: function () { return { on: prefs.on, volume: prefs.volume, running: ready() }; } };
+  MP.sound = { arrive: arrive, bell: bell, treats: treats, set: set, get: function () { return { on: prefs.on, volume: prefs.volume, running: ready() }; } };
 })();

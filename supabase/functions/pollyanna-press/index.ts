@@ -1,0 +1,294 @@
+// deno-lint-ignore-file no-explicit-any
+// Supabase Edge Function: pollyanna-press
+//
+// Writes the day's Pollyanna Press: a small paper of good news for the porch
+// (porch.html). Three steps, each one a call to Claude:
+//   1. a reporter searches the news for kind, hopeful, true stories;
+//   2. an editor picks one lead story and up to three short ones and writes
+//      them fresh, in plain words, naming the source of each;
+//   3. a second reader checks the finished paper and can strike anything that
+//      is sad, frightening, disputed or not clearly from the named source.
+// If any step fails, nothing is saved: yesterday's paper stays on the porch and
+// the timer knocks again an hour later.
+//
+// Trigger: cron, hourly from 08:00 to 12:00 UTC (033_pollyanna_press.sql). The
+// function does nothing before 4 AM in Millerton, or for a family that already
+// has today's edition. A signed-in family member can also ask for today's
+// paper ({ force: true } writes it again).
+//
+// Env / secrets:
+//   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY  — auto-provided
+//   ANTHROPIC_API_KEY                        — already set for ai-extract
+//   PRESS_MODEL                              — optional, default claude-opus-5-5
+
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+
+const MODEL = Deno.env.get('PRESS_MODEL') || 'claude-opus-5-5';
+const ANTHROPIC_API_KEY = Deno.env.get('ANTHROPIC_API_KEY') || '';
+const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
+const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
+const TZ = 'America/New_York';
+const FIRST_HOUR = 4;        // not before 4 AM in Millerton
+const MAX_SEARCHES = 6;
+const MAX_BRIEFS = 3;
+
+const supa = createClient(SUPABASE_URL, SERVICE_KEY, { auth: { persistSession: false } });
+
+const cors = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+};
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json' } });
+}
+
+// The date and hour in Millerton right now.
+function millertonNow() {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const get = (t: string) => parts.find((p) => p.type === t)?.value || '';
+  const date = `${get('year')}-${get('month')}-${get('day')}`;
+  const long = new Intl.DateTimeFormat('en-US', { timeZone: TZ, weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }).format(new Date());
+  return { date, hour: Number(get('hour')), long };
+}
+
+// ---------- Claude ----------
+async function claude(body: Record<string, unknown>, timeoutMs: number): Promise<any> {
+  const res = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: MODEL, max_tokens: 16000, ...body }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`Claude ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  return await res.json();
+}
+function textOf(msg: any): string {
+  return (msg.content || []).filter((b: any) => b.type === 'text').map((b: any) => b.text).join('');
+}
+function finished(msg: any, step: string) {
+  if (msg.stop_reason !== 'end_turn') throw new Error(`${step} stopped early (${msg.stop_reason})`);
+}
+// Every page the search actually returned, however deep it sits in the reply.
+function collectUrls(node: any, into: Set<string>) {
+  if (Array.isArray(node)) { for (const n of node) collectUrls(n, into); return; }
+  if (!node || typeof node !== 'object') return;
+  if (node.type === 'web_search_result' && typeof node.url === 'string') into.add(node.url);
+  for (const k of Object.keys(node)) if (typeof node[k] === 'object') collectUrls(node[k], into);
+}
+function hostOf(url: string): string {
+  try { return new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch (_) { return ''; }
+}
+
+const HOUSE_RULES = `The Pollyanna Press is a small daily paper of good news for one reader: a retired schoolteacher in her later years who lives in Millerton, New York, in the Hudson Valley. Her family gives it to her so that each morning starts with something true and kind.
+
+What belongs in it: people helping people; animals and the natural world; wins in science and medicine; teachers, pupils, schools and libraries; small-town kindness; craft, music, gardens, books. A story from Millerton, Dutchess County or the Hudson Valley is especially welcome when a good one exists, but never force one.
+
+What never belongs: politics, elections and government fights; crime, courts and violence; war; disasters, accidents and deaths (even with a brave rescue attached); illness stories that dwell on suffering; celebrity gossip; money markets; anything disputed, alarming or sad; fundraising appeals; advertising dressed as news.`;
+
+// Step 1: the reporter.
+async function research(today: string, recent: string[]) {
+  const urls = new Set<string>();
+  const messages: any[] = [{
+    role: 'user',
+    content: `${HOUSE_RULES}
+
+Today is ${today}. Search the news for stories for tomorrow morning's edition. Look for things reported in the last few days by established news outlets, public broadcasters, universities, museums, parks and wildlife bodies or good local papers. Skip anything you can only see behind a paywall, and anything you cannot find reported by a source you would trust.
+
+${recent.length ? `These headlines ran recently, so find different stories:\n- ${recent.join('\n- ')}\n\n` : ''}Come back with six to eight candidate stories. For each one give: what happened, with the names, places, numbers and dates a writer would need; when it was reported; the name of the outlet; and the exact address of the page you found it on, copied from the search results. Report only what the sources say. Plain notes are fine, I will do the writing.`,
+  }];
+  const tools = [{
+    type: 'web_search_20260318', name: 'web_search', max_uses: MAX_SEARCHES, allowed_callers: ['direct'],
+    blocked_domains: ['nytimes.com', 'wsj.com', 'washingtonpost.com', 'ft.com'],
+    user_location: { type: 'approximate', city: 'Millerton', region: 'New York', country: 'US', timezone: TZ },
+  }];
+  let notes = '';
+  for (let turn = 0; turn < 5; turn++) {
+    const msg = await claude({ messages, tools, output_config: { effort: 'medium' } }, 120_000);
+    collectUrls(msg.content, urls);
+    notes += textOf(msg);
+    if (msg.stop_reason === 'pause_turn') { messages.push({ role: 'assistant', content: msg.content }); continue; }
+    finished(msg, 'The search');
+    return { notes, urls };
+  }
+  throw new Error('The search did not finish');
+}
+
+// Step 2: the editor.
+const STORY = {
+  type: 'object',
+  properties: {
+    headline: { type: 'string' },
+    source_name: { type: 'string' },
+    source_url: { type: 'string' },
+  },
+  required: ['headline', 'source_name', 'source_url'],
+  additionalProperties: false,
+};
+const EDITION_SCHEMA = {
+  type: 'object',
+  properties: {
+    ok: { type: 'boolean' },
+    lead: { ...STORY, properties: { ...STORY.properties, paragraphs: { type: 'array', items: { type: 'string' } } }, required: [...STORY.required, 'paragraphs'] },
+    briefs: { type: 'array', items: { ...STORY, properties: { ...STORY.properties, text: { type: 'string' } }, required: [...STORY.required, 'text'] } },
+  },
+  required: ['ok', 'lead', 'briefs'],
+  additionalProperties: false,
+};
+async function write(today: string, notes: string, recent: string[]) {
+  const msg = await claude({
+    output_config: { effort: 'medium', format: { type: 'json_schema', schema: EDITION_SCHEMA } },
+    messages: [{
+      role: 'user',
+      content: `${HOUSE_RULES}
+
+You are the editor. Today is ${today}. Below are a reporter's notes. Choose the one story that would most gladden this reader for the lead, and up to ${MAX_BRIEFS} others as short items. Leave out anything that breaks the rules above or that you are not sure is true; two good stories are better than four doubtful ones. If no story is fit to lead, set ok to false.${recent.length ? `\n\nRecently run, so do not repeat: ${recent.join('; ')}.` : ''}
+
+How to write it:
+- Write every story fresh in your own words. Do not copy sentences from the source and do not quote anyone at length.
+- Use only facts that are in the notes. Add nothing, guess nothing, and do not address the reader or mention her.
+- Warm, plain newspaper prose, read aloud easily. Short sentences. No exclamation marks, no puns in the headlines, no moral at the end.
+- Lead: a headline of at most nine words, then four paragraphs, 190 to 230 words in all.
+- Short items: a headline of at most seven words and one or two sentences, 40 words at most.
+- source_name is the outlet as readers know it (for example "Associated Press"). source_url is the page address exactly as it appears in the notes.
+
+<notes>
+${notes}
+</notes>`,
+    }],
+  }, 90_000);
+  finished(msg, 'The writing');
+  return JSON.parse(textOf(msg));
+}
+
+// Step 3: the second reader.
+async function review(edition: any) {
+  const msg = await claude({
+    output_config: {
+      effort: 'low',
+      format: {
+        type: 'json_schema',
+        schema: {
+          type: 'object',
+          properties: { lead_ok: { type: 'boolean' }, briefs_ok: { type: 'array', items: { type: 'boolean' } }, reason: { type: 'string' } },
+          required: ['lead_ok', 'briefs_ok', 'reason'],
+          additionalProperties: false,
+        },
+      },
+    },
+    messages: [{
+      role: 'user',
+      content: `${HOUSE_RULES}
+
+You are the last reader before the paper goes to her porch. Read the edition below and decide, story by story, whether it may run. Strike a story if it touches anything on the "never belongs" list, if it could worry, sadden or frighten her, if it reads as advertising, or if a claim in it sounds exaggerated or unlikely to be true. When in doubt, strike it. Give one answer for the lead and one for each short item, in order, and say briefly why you struck anything.
+
+<edition>
+${JSON.stringify(edition, null, 2)}
+</edition>`,
+    }],
+  }, 60_000);
+  finished(msg, 'The check');
+  return JSON.parse(textOf(msg));
+}
+
+function clean(s: unknown, max: number): string {
+  return String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
+}
+
+async function makeEdition(today: string, recent: string[]) {
+  const { notes, urls } = await research(today, recent);
+  if (!notes.trim() || !urls.size) throw new Error('The search found nothing');
+  const draft = await write(today, notes, recent);
+  if (!draft.ok) throw new Error('No story fit to lead today');
+
+  // A story may only name a source the search really returned.
+  const hosts = new Set([...urls].map(hostOf));
+  const known = (s: any) => !!hostOf(s.source_url) && hosts.has(hostOf(s.source_url));
+  if (!known(draft.lead)) throw new Error('The lead story named a source the search did not return');
+  draft.briefs = (draft.briefs || []).filter(known).slice(0, MAX_BRIEFS);
+
+  const verdict = await review(draft);
+  if (!verdict.lead_ok) throw new Error(`The check struck the lead story: ${clean(verdict.reason, 200)}`);
+  const briefs = draft.briefs.filter((_: any, i: number) => verdict.briefs_ok?.[i] === true);
+
+  const body = (draft.lead.paragraphs || []).map((p: string) => clean(p, 900)).filter(Boolean).slice(0, 6);
+  const headline = clean(draft.lead.headline, 120);
+  if (!headline || body.length < 2) throw new Error('The lead story came back too short');
+  return {
+    headline, body,
+    source_name: clean(draft.lead.source_name, 80),
+    source_url: clean(draft.lead.source_url, 500),
+    briefs: briefs.map((b: any) => ({
+      headline: clean(b.headline, 100), text: clean(b.text, 400),
+      source_name: clean(b.source_name, 80), source_url: clean(b.source_url, 500),
+    })).filter((b: any) => b.headline && b.text),
+    model: MODEL,
+  };
+}
+
+// Writes today's paper for the given families (one search serves them all).
+async function run(households: { household_id: string; hold: boolean }[], date: string, long: string) {
+  const ids = households.map((h) => h.household_id);
+  try {
+    const { data: past } = await supa.from('porch_press').select('headline, briefs')
+      .lt('edition_date', date).order('edition_date', { ascending: false }).limit(14);
+    const recent: string[] = [];
+    for (const p of past || []) {
+      recent.push(p.headline);
+      for (const b of (p.briefs || [])) if (b?.headline) recent.push(b.headline);
+    }
+    const edition = await makeEdition(long, [...new Set(recent)].slice(0, 40));
+    const rows = households.map((h) => ({ ...edition, household_id: h.household_id, edition_date: date, status: h.hold ? 'held' : 'published' }));
+    const { error } = await supa.from('porch_press').upsert(rows, { onConflict: 'household_id,edition_date' });
+    if (error) throw new Error(error.message);
+    await supa.from('porch_press_settings').update({ last_run_at: new Date().toISOString(), last_error: null }).in('household_id', ids);
+    console.log(`pollyanna-press: ${date} written for ${ids.length} famil${ids.length === 1 ? 'y' : 'ies'}: ${edition.headline}`);
+  } catch (e) {
+    const why = clean((e as Error)?.message || e, 500);
+    console.error(`pollyanna-press: ${date} failed: ${why}`);
+    await supa.from('porch_press_settings').update({ last_run_at: new Date().toISOString(), last_error: why }).in('household_id', ids);
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
+  try {
+    if (!ANTHROPIC_API_KEY) return json({ error: 'no ANTHROPIC_API_KEY' }, 500);
+    let body: any = {};
+    try { body = await req.json(); } catch (_) { /* empty body */ }
+    const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
+    const { date, hour, long } = millertonNow();
+
+    let q = supa.from('porch_press_settings').select('household_id, hold').eq('enabled', true);
+    let force = false;
+    if (token === SERVICE_KEY) {
+      if (hour < FIRST_HOUR) return json({ skipped: 'before 4 AM in Millerton' });
+    } else {
+      // A signed-in family member asking for their own family's paper.
+      const { data: caller } = await supa.auth.getUser(token);
+      if (!caller?.user) return json({ error: 'sign in first' }, 401);
+      const { data: membership } = await supa.from('household_members').select('household_id')
+        .eq('user_id', caller.user.id).limit(1).maybeSingle();
+      if (!membership) return json({ error: 'no household' }, 403);
+      q = q.eq('household_id', membership.household_id);
+      force = body.force === true;
+    }
+    const { data: settings, error } = await q;
+    if (error) return json({ error: error.message }, 500);
+    let todo = settings || [];
+    if (!force && todo.length) {
+      const { data: have } = await supa.from('porch_press').select('household_id').eq('edition_date', date)
+        .in('household_id', todo.map((s) => s.household_id));
+      const done = new Set((have || []).map((h) => h.household_id));
+      todo = todo.filter((s) => !done.has(s.household_id));
+    }
+    if (!todo.length) return json({ skipped: 'nothing to write', date });
+
+    // The writing takes a minute or two, so it carries on after this answer.
+    (globalThis as any).EdgeRuntime.waitUntil(run(todo, date, long));
+    return json({ started: true, date, households: todo.length }, 202);
+  } catch (e) {
+    return json({ error: String((e as Error)?.message || e) }, 500);
+  }
+});
