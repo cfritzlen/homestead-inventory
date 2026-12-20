@@ -196,9 +196,11 @@ function clean(s: unknown, max: number): string {
   return String(s || '').replace(/\s+/g, ' ').trim().slice(0, max);
 }
 
-async function makeEdition(today: string, recent: string[]) {
+async function makeEdition(today: string, recent: string[], step: (s: string) => Promise<void>) {
+  await step('searching for stories');
   const { notes, urls } = await research(today, recent);
   if (!notes.trim() || !urls.size) throw new Error('The search found nothing');
+  await step('writing the paper');
   const draft = await write(today, notes, recent);
   if (!draft.ok) throw new Error('No story fit to lead today');
 
@@ -208,6 +210,7 @@ async function makeEdition(today: string, recent: string[]) {
   if (!known(draft.lead)) throw new Error('The lead story named a source the search did not return');
   draft.briefs = (draft.briefs || []).filter(known).slice(0, MAX_BRIEFS);
 
+  await step('checking the paper');
   const verdict = await review(draft);
   if (!verdict.lead_ok) throw new Error(`The check struck the lead story: ${clean(verdict.reason, 200)}`);
   const briefs = draft.briefs.filter((_: any, i: number) => verdict.briefs_ok?.[i] === true);
@@ -230,6 +233,11 @@ async function makeEdition(today: string, recent: string[]) {
 // Writes today's paper for the given families (one search serves them all).
 async function run(households: { household_id: string; hold: boolean }[], date: string, long: string) {
   const ids = households.map((h) => h.household_id);
+  // Each stage leaves a note, so a run that is cut short still says how far it got.
+  const step = async (s: string) => {
+    await supa.from('porch_press_settings')
+      .update({ last_run_at: new Date().toISOString(), last_error: `Stopped while ${s}` }).in('household_id', ids);
+  };
   try {
     const { data: past } = await supa.from('porch_press').select('headline, briefs')
       .lt('edition_date', date).order('edition_date', { ascending: false }).limit(14);
@@ -238,7 +246,7 @@ async function run(households: { household_id: string; hold: boolean }[], date: 
       recent.push(p.headline);
       for (const b of (p.briefs || [])) if (b?.headline) recent.push(b.headline);
     }
-    const edition = await makeEdition(long, [...new Set(recent)].slice(0, 40));
+    const edition = await makeEdition(long, [...new Set(recent)].slice(0, 40), step);
     const rows = households.map((h) => ({ ...edition, household_id: h.household_id, edition_date: date, status: h.hold ? 'held' : 'published' }));
     const { error } = await supa.from('porch_press').upsert(rows, { onConflict: 'household_id,edition_date' });
     if (error) throw new Error(error.message);
