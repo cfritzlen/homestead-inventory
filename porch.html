@@ -22,6 +22,15 @@
   .stage-holder { width: 100%; height: 100%; }
   #full, #trouble { position: fixed; z-index: 60; font: 600 15px system-ui, sans-serif; border-radius: 8px; }
   #full { right: 10px; bottom: 10px; min-height: 44px; padding: 0 14px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.45); color: #fff; cursor: pointer; }
+  #simBtn { position: fixed; z-index: 60; right: 122px; bottom: 10px; min-height: 44px; padding: 0 14px; font: 600 15px system-ui, sans-serif; border-radius: 8px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.45); color: #fff; cursor: pointer; }
+  #simBox { position: fixed; z-index: 61; right: 10px; bottom: 62px; width: 340px; max-width: calc(100vw - 20px); max-height: calc(100vh - 80px); overflow: auto; padding: 12px 14px 14px; border-radius: 12px; background: rgba(18,22,30,.94); color: #F6EEDC; font: 14px system-ui, sans-serif; display: none; }
+  #simBox.open { display: block; }
+  #simBox h4 { margin: 10px 0 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; opacity: .7; }
+  #simBox h4:first-child { margin-top: 0; }
+  #simBox .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  #simBox button { min-height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.08); color: inherit; font: inherit; cursor: pointer; }
+  #simBox button.on { background: #c9a24d; color: #1c2018; border-color: #c9a24d; }
+  #simBox p { margin: 10px 0 0; font-size: 12px; opacity: .7; }
   #trouble { left: 10px; bottom: 10px; padding: 8px 12px; background: rgba(0,0,0,.6); color: #F6EEDC; display: none; }
 </style>
 </head>
@@ -59,6 +68,9 @@
   </div>
 </div>
 
+<!-- Simulator: for the family to try times, seasons, weather and Yeti. Comes out before the frame ships. -->
+<button type="button" id="simBtn">Simulator</button>
+<div id="simBox"></div>
 <button type="button" id="full">Full screen</button>
 <div id="trouble"></div>
 
@@ -68,6 +80,7 @@
 <script src="porch/js/recorder.js"></script>
 <script src="porch/js/scene.js"></script>
 <script src="porch/js/frame-ui.js"></script>
+<script src="porch/js/sound.js"></script>
 <script src="assets/voice.js"></script>
 <script src="assets/porch-data.js"></script>
 <script>
@@ -82,6 +95,7 @@
   var full = document.getElementById('full');
   full.onclick = function () { try { document.documentElement.requestFullscreen(); } catch (e) {} };
   document.addEventListener('fullscreenchange', function () { full.style.display = document.fullscreenElement ? 'none' : ''; });
+  var simOn = false; // true while the Simulator is choosing the time or weather
 
   // ---- Millerton's real weather (Open-Meteo: free, no account; the town, not her address) ----
   function weatherName(code) {
@@ -98,7 +112,7 @@
     try {
       var r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.95&longitude=-73.51&current=temperature_2m,weather_code&temperature_unit=fahrenheit');
       var j = await r.json(), c = j && j.current;
-      if (c && typeof c.weather_code === 'number') Porch.setConditions({ weather: weatherName(c.weather_code), tempF: Math.round(c.temperature_2m) });
+      if (c && typeof c.weather_code === 'number' && !simOn) Porch.setConditions({ weather: weatherName(c.weather_code), tempF: Math.round(c.temperature_2m) });
     } catch (e) { /* no connection: the scene keeps its last weather */ }
   }
   weather();
@@ -114,18 +128,63 @@
   }
 
   // ---- what she does goes back to the family ----
-  Porch.onLanded = function (id) { PorchData.landed(id); };
-  Porch.onOpened = function (id) { PorchData.opened(id).then(loadLetters); };
+  // Notes the Simulator makes up (ids starting "sim-") never touch the family's real messages.
+  function pretend(id) { return typeof id === 'string' && id.indexOf('sim-') === 0; }
+  Porch.onLanded = function (id) { if (!pretend(id)) PorchData.landed(id); };
+  Porch.onOpened = function (id) { if (!pretend(id)) PorchData.opened(id).then(loadLetters); };
   Porch.onHello = function (id) {
+    if (pretend(id)) return;
     PorchData.hello(id).then(function () { say(''); }, function () { say('The hello could not leave. Check the connection.'); });
   };
   Porch.onVoiceReply = async function (id, blob, seconds) {
+    if (pretend(id)) return;
     try {
       if (!blob) { await PorchData.hello(id); return; }       // no microphone here: a hello goes instead
       await PorchData.voiceReply(id, await Voice.toWav(blob), seconds);
       say('');
     } catch (e) { say('The reply could not leave. ' + (e.message || 'Check the connection.')); }
   };
+
+  // ---- the Simulator: try a time, a season, the weather, Yeti's day, a pretend note ----
+  (function () {
+    var box = document.getElementById('simBox'), btn = document.getElementById('simBtn');
+    var pick = { time: 'now', season: 'now', weather: 'now' };
+    var TIMES = [['now', 'Real time'], ['dawn', 'Sunrise', 7 * 60 + 20], ['noon', 'Noon', 12 * 60], ['dusk', 'Sunset', 16 * 60 + 25], ['night', 'Night', 22 * 60]];
+    // season, month, day: the month picks between the six painted views
+    var SEASONS = [['now', 'Real season'], ['winter', 'Winter', 'winter', 1, 15], ['thaw', 'Thaw', 'spring', 3, 15], ['spring', 'Spring', 'spring', 5, 10], ['summer', 'Summer', 'summer', 7, 12], ['autumn', 'Autumn', 'autumn', 10, 12], ['latefall', 'Late fall', 'autumn', 11, 15]];
+    var WEATHERS = [['now', 'Real weather'], ['clear', 'Clear'], ['partly', 'Partly cloudy'], ['overcast', 'Cloudy'], ['mist', 'Mist'], ['rain', 'Rain'], ['storm', 'Storm'], ['snow', 'Snow']];
+    var YETI = [['patrol', 'Go on patrol'], ['sit', 'Sit up'], ['stretch', 'Stretch'], ['nap', 'Nap'], ['shake', 'Shake'], ['rest', 'Lie down']];
+    function find(list, k) { for (var i = 0; i < list.length; i++) if (list[i][0] === k) return list[i]; }
+    function row(name, list) {
+      var h = '';
+      for (var i = 0; i < list.length; i++) h += '<button data-g="' + name + '" data-k="' + list[i][0] + '"' + (pick[name] === list[i][0] ? ' class="on"' : '') + '>' + list[i][1] + '</button>';
+      return '<div class="row">' + h + '</div>';
+    }
+    function draw() {
+      box.innerHTML = '<h4>Time of day</h4>' + row('time', TIMES) + '<h4>Season</h4>' + row('season', SEASONS) + '<h4>Weather</h4>' + row('weather', WEATHERS) +
+        '<h4>Yeti</h4>' + row('yeti', YETI) + '<h4>Cardinal</h4><div class="row"><button data-g="note">Send a pretend note</button></div>' +
+        '<div class="row" style="margin-top:12px"><button data-g="real">Back to real time and weather</button></div>' +
+        '<p>Pretend only. Nothing here is saved or sent to anyone.</p>';
+    }
+    function apply() {
+      simOn = pick.time !== 'now' || pick.season !== 'now' || pick.weather !== 'now';
+      if (!simOn) { Porch.setConditions({ date: null }); weather(); return; }
+      var now = MP.astro.nowInMillerton(), t = find(TIMES, pick.time), s = find(SEASONS, pick.season);
+      var c = { date: { y: now.y, m: s[3] || now.m, d: s[4] || now.d, minutes: t[2] === undefined ? now.minutes : t[2] }, season: s[2] || MP.astro.seasonOf(now.m) };
+      if (pick.weather !== 'now') c.weather = pick.weather;
+      Porch.setConditions(c);
+    }
+    btn.onclick = function () { box.classList.toggle('open'); draw(); };
+    box.onclick = function (e) {
+      var g = e.target.getAttribute('data-g'), k = e.target.getAttribute('data-k');
+      if (!g) return;
+      if (g === 'yeti') { try { MP.scene.yeti.debug(k); } catch (err) {} return; }
+      if (g === 'note') { Porch.deliver({ id: 'sim-' + Date.now(), from: 'the Simulator', body: 'This is a pretend note, to see the cardinal arrive.', photos: [], voice: null, seconds: 0 }); return; }
+      if (g === 'real') { pick = { time: 'now', season: 'now', weather: 'now' }; } else pick[g] = k;
+      apply(); draw();
+    };
+    document.addEventListener('fullscreenchange', function () { var f = !!document.fullscreenElement; btn.style.display = f ? 'none' : ''; if (f) box.classList.remove('open'); });
+  })();
 
   // ---- the cardinal brings what the family sent ----
   PorchData.init().then(function () {

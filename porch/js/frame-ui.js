@@ -210,7 +210,7 @@
         S.bird.setDown();
         flow.state = 'waiting';
         S.yeti.hold('watching');
-        chime();
+        if (MP.sound) MP.sound.arrive(); else chime(); // the cardinal sings as he lands
         showBar(msg);
         call('onLanded', msg.id);
       });
