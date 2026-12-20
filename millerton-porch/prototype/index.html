@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<!--
+  The Millerton Porch — browser prototype.
+  This page holds three separate things side by side:
+    1. The frame (her side): a 1920x1080 stage, scaled to fit, inside a dark bezel.
+    2. The phone (the family sender).
+    3. The simulator strip (not part of either device): time, season, weather, sample sends.
+  All artwork is inline SVG built by js/art.js. Nothing here loads from the network
+  except Google Fonts.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>The Millerton Porch — prototype</title>
+<meta name="claude:search" content="An interactive prototype of an illustrated porch scene for a touchscreen picture frame, with a simulated day, seasons and weather, a dog that rests on the porch and a cardinal that delivers family voice notes, photos and written messages from a phone screen. Includes a small daily good-news paper and a simulator for time and weather. Storybook illustration in evergreen, ivory, brass and red.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Caveat:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/page.css">
+<link rel="stylesheet" href="../../porch/css/frame.css">
+</head>
+<body>
+
+<!-- Narrow screens only: switch between the three parts -->
+<nav class="tabs" id="narrowTabs" aria-label="Show">
+  <button type="button" data-show="frame" class="on">Frame</button>
+  <button type="button" data-show="phone">Phone</button>
+  <button type="button" data-show="sim">Simulator</button>
+</nav>
+
+<main class="layout" id="layout">
+
+  <!-- ============ THE FRAME (her side) ============ -->
+  <section class="frame-col part" data-part="frame" aria-label="The picture frame">
+    <div class="col-label">The frame in Millerton <span>15.6 inch touchscreen, 1920 × 1080</span></div>
+    <div class="bezel" id="bezel">
+      <div class="stage-holder" id="stageHolder">
+        <div class="stage" id="stage">
+          <!-- js/art.js fills this SVG with the sky, countryside, porch, Yeti and the cardinal -->
+          <svg id="scene" viewBox="0 0 1920 1080" width="1920" height="1080" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+          <!-- rain, snow, fireflies, falling leaves -->
+          <canvas id="fx" width="960" height="540"></canvas>
+          <div id="flash"></div>
+
+          <!-- minimal on-screen text -->
+          <div id="clock"><div id="clockTime">7:18 AM</div><div id="clockDate">Sunday, December 20</div></div>
+          <div id="wx"><span id="wxIcon"></span><span id="wxText">Millerton · 28°F</span></div>
+
+          <button type="button" id="noteBar" class="hidden" aria-label="Open the note">
+            <span class="nb-play"><svg viewBox="0 0 40 40"><path d="M15 11 L30 20 L15 29 Z"/></svg></span>
+            <span class="nb-text" id="noteBarText">A note from Ellie</span>
+            <span class="nb-wave" id="noteBarWave"></span>
+            <span class="nb-time" id="noteBarTime"></span>
+          </button>
+
+          <button type="button" id="ticket" aria-label="Open Pollyanna Press">
+            <span class="tk-art" id="ticketArt"></span>
+            <span class="tk-words">
+              <span class="tk-title">Pollyanna Press</span>
+              <span class="tk-sub" id="ticketSub">Today’s good news</span>
+            </span>
+          </button>
+
+          <!-- panels that open over the scene -->
+          <div id="panels"></div>
+        </div>
+      </div>
+    </div>
+    <div class="frame-tools">
+      <button type="button" id="fullscreenBtn" class="tool-btn">Full screen</button>
+      <span class="tool-note">Tap the cardinal, the bell, the letterbox and the paper.</span>
+    </div>
+  </section>
+
+  <!-- ============ THE PHONE (family side) ============ -->
+  <section class="phone-col part" data-part="phone" aria-label="The family phone">
+    <div class="col-label">A family phone <span>sends the cardinal</span></div>
+    <div class="phone">
+      <div class="phone-screen" id="phoneScreen"></div>
+    </div>
+  </section>
+
+  <!-- ============ SIMULATOR (not part of either device) ============ -->
+  <section class="sim part" data-part="sim" id="sim" aria-label="Simulator"></section>
+
+</main>
+
+<!-- The frame: these six files stand alone and expose window.Porch. They live in /porch,
+     shared with the real page (porch.html), so there is one copy of the scene. -->
+<script src="../../porch/js/astro.js"></script>
+<script src="../../porch/js/art.js"></script>
+<script src="../../porch/js/weather-fx.js"></script>
+<script src="../../porch/js/recorder.js"></script>
+<script src="../../porch/js/scene.js"></script>
+<script src="../../porch/js/frame-ui.js"></script>
+<!-- The prototype host: sample content, the family phone, the simulator -->
+<script src="js/sample-content.js"></script>
+<script src="js/phone.js"></script>
+<script src="js/sim.js"></script>
+</body>
+</html>

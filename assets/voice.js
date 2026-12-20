@@ -196,7 +196,7 @@
 
   global.Voice = {
     start: start, has: has, recorded: recorded, play: play, playBlob: playBlob, stop: stop,
-    record: record, closeMic: closeMic, save: save, remove: remove,
+    record: record, closeMic: closeMic, save: save, remove: remove, toWav: toWav,
     canRecord: function () { return !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && global.MediaRecorder); }
   };
 })(window);
