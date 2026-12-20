@@ -6,8 +6,14 @@
     MP.scene.update(cond, dtSec)    sky colours, sun, moon, stars, day/night cross-fade of
                                     the paintings, the season's view, the evening wash,
                                     lantern, mist, clouds, particles
-    MP.scene.yeti                   Yeti's states: asleep, resting, alert, watching, farewell
-    MP.scene.bird                   the cardinal: flyIn, flyOut, envelope on the rail
+    MP.scene.yeti                   Yeti: his day (rest, naps, sitting up, the rail, a
+                                    stretch, patrols), small life while he rests, sleep
+                                    at night, and hold/release for a message
+                                    (alert, watching, farewell); debug(name) for testing
+    MP.scene.bird                   the cardinal: flyIn, flyOut, the letter in his beak,
+                                    the envelope on the rail
+  Paintings that move are flip-book strips (MP.art.STRIPS) stepped by CSS steps().
+  ?fast=1 in the page address makes Yeti's day 30 times quicker, to watch it.
   Depends on MP.astro, MP.art and MP.fx (weather-fx.js). Only transform and opacity are
   animated; colours change only when the light really changes.
 */
@@ -149,7 +155,7 @@
   // var PORCH = season === 'winter' ? 'porch-snow' : 'porch-day';
   var PORCH = 'porch-snow';
 
-  var flashTimer = 0, ready = false;
+  var flashTimer = 0, ready = false, todNight = false;
 
   function init(svg, stageEl) {
     A = MP.astro; G = MP.art.GEO; stage = stageEl;
@@ -159,12 +165,14 @@
     svg.classList.add('loading'); art.classList.add('loading');
     var ids = ['sk0', 'sk1', 'sk2', 'sk3', 'stars', 'constellation', 'moonG', 'moonLit', 'sunG', 'sunDisc', 'clouds', 'overcast'];
     for (var i = 0; i < ids.length; i++) $[ids[i]] = svg.getElementById ? svg.getElementById(ids[i]) : document.getElementById(ids[i]);
-    ids = ['views', 'mist', 'porchArt', 'lanternLit', 'wash', 'lampGlowG', 'yeti', 'yPose', 'yBreath', 'cardinal', 'cBird', 'cCarry', 'railEnvelope', 'mailLetters'];
+    ids = ['views', 'mist', 'porchArt', 'lanternLit', 'wash', 'lampGlowG', 'yeti', 'yPose', 'yBreath', 'yWalk', 'yFlip', 'yScale',
+      'farYeti', 'fWalk', 'fFlip', 'fScale', 'cardinal', 'cBird', 'railEnvelope', 'mailLetters'];
     for (i = 0; i < ids.length; i++) $[ids[i]] = document.getElementById(ids[i]);
     $.svg = svg;
     $.flash = document.getElementById('flash');
     MP.fx.init(document.getElementById('fx'), reduced);
     yeti.start();
+    setTimeout(bird.preload, 4500);
   }
 
   function attr(el, name, val) { if (el && el.getAttribute(name) !== String(val)) el.setAttribute(name, val); }
@@ -220,6 +228,7 @@
       if (w === 'storm' || w === 'rain') nImg = Math.max(nImg, 0.18 * day);
       art.style.setProperty('--night', nImg.toFixed(3));
       attr(art, 'data-tod', nImg <= 0.001 ? 'day' : nImg >= 0.999 ? 'night' : 'mix');
+      todNight = nImg >= 0.999;
       // the dawn and dusk wash, greyed by the weather
       var t = sample(morning ? WASH_AM : WASH_PM, alt, 2);
       var washCol = mix(t[0], '#4c5662', clamp(g * day * 1.2, 0, 1));
@@ -277,75 +286,641 @@
       }
     }
 
-    yeti.ambient(alt, w);
+    yeti.ambient(alt, w, todNight);
+    bird.night(todNight);
     return { alt: alt, night: night, morning: morning, times: times };
   }
 
   // The painted porch carries its own snow, so there is no snow to build up or reset.
   function resetSnow() { }
 
-  // ---------- Yeti ----------
-  // A small state machine. Each state names a pose; each pose names a painting. Until a
-  // pose is painted it falls back to 'resting', and the state is shown by transforms
-  // alone (css: #yeti.y-<state> #yPose, #yBreath).
-  // Expected later (porch/art/<name>-day.webp / -night.webp): yeti-blink, yeti-alert,
-  // yeti-watching, yeti-asleep, yeti-asleep-side, yeti-sitting, yeti-sitting-lookback,
-  // yeti-standing-rail, yeti-snow, and strips yeti-getup-strip (6 frames),
-  // yeti-stretch-strip (4), yeti-walk-strip (8), yeti-sit-strip (4),
-  // yeti-headturn-strip (4), yeti-ears-strip (3), yeti-tail-strip (4), yeti-shake-strip (5).
-  var yeti = (function () {
-    var POSES = {               // pose -> painting (add entries as paintings arrive)
-      resting: 'yeti-resting'
-    };
-    var STATE_POSE = { asleep: 'asleep', resting: 'resting', alert: 'alert', watching: 'watching', farewell: 'alert' };
-    var hold = null, base = 'resting', current = '', poseNow = '', els = {};
-    function showPose(pose) {
-      if (!POSES[pose]) pose = 'resting';
-      if (pose === poseNow) return;
-      poseNow = pose;
-      if (!els[pose]) {
-        var d = document.createElement('div');
-        d.className = 'yPoseImg';
-        d.innerHTML = MP.art.pair(POSES[pose]);
-        $.yBreath.appendChild(d);
-        els[pose] = d;
+  // ---------- timing ----------
+  // ?fast=1 divides every wait of Yeti's day (minutes) by 30 so it can be watched.
+  var FAST = /[?&]fast=1\b/.test(location.search) ? 30 : 1;
+  function now() { return Date.now(); }
+  function rand(a, b) { return a + Math.random() * (b - a); }
+  function mins(a, b) { return rand(a, b) * 60000 / FAST; }     // a wait of Yeti's day
+  function life(a, b) { return rand(a, b) / Math.min(FAST, 3); } // small idle life, in ms
+  // a timeout that waits out a hidden page (the stage is paused, so animations are too)
+  function later(ms, fn) {
+    return setTimeout(function chk() { if (document.hidden) setTimeout(chk, 1000); else fn(); }, ms);
+  }
+
+  // ---------- flip-book strips ----------
+  // A strip is a row of frames in one image (porch/art/<name>-day/-night.webp, table
+  // MP.art.STRIPS). Its box shows one frame; the reel inside (both images) is moved by a
+  // CSS animation with steps(), so frames change on the compositor and day and night
+  // stay in step. Continuous motion (walking along the porch) is a separate transform.
+  var keySheet = null, keysMade = {};
+  function keyRule(name, body) {
+    if (keysMade[name]) return name;
+    if (!keySheet) {
+      var st = document.createElement('style');
+      st.id = 'porchKeys';
+      document.head.appendChild(st);
+      keySheet = st.sheet;
+    }
+    keySheet.insertRule('@keyframes ' + name + ' { ' + body + ' }', keySheet.cssRules.length);
+    keysMade[name] = true;
+    return name;
+  }
+  function nm(v) { return String(Math.round(v)).replace('-', 'm'); }
+  function stepKeys(fw, a, b) {
+    return keyRule('st' + fw + '_' + nm(a) + '_' + nm(b),
+      'from { transform: translateX(' + (-a * fw) + 'px); } to { transform: translateX(' + (-b * fw) + 'px); }');
+  }
+
+  function player(box, S) {
+    var reel = box.firstChild, tok = 0, loop = null, p = { n: S.n, frame: 0 };
+    function set(i) {
+      reel.style.animation = 'none';
+      reel.style.transform = 'translateX(' + (-i * S.fw) + 'px)';
+      p.frame = i;
+    }
+    p.show = function (i) { tok++; loop = null; set(i); };
+    // o: { from, to, fps } plays once and resolves on the last frame (which stays);
+    // { loop: true, fps, reverse } cycles until stop().
+    p.play = function (o) {
+      var my = ++tok, fps = o.fps || 8;
+      if (o.loop) {
+        loop = { t0: now(), fps: fps, reverse: !!o.reverse };
+        if (reduced) { set(0); return Promise.resolve(); }
+        reel.style.transform = '';
+        reel.style.animation = (o.reverse ? stepKeys(S.fw, S.n - 1, -1) : stepKeys(S.fw, 0, S.n)) +
+          ' ' + (S.n / fps).toFixed(3) + 's steps(' + S.n + ') infinite';
+        return Promise.resolve();
       }
-      for (var k in els) els[k].classList.toggle('on', k === pose);
+      loop = null;
+      var a = o.from != null ? o.from : 0, b = o.to != null ? o.to : S.n - 1, k = Math.abs(b - a);
+      if (!k || reduced) { set(b); return Promise.resolve(); }
+      var dur = k / fps;
+      set(a);
+      void reel.offsetWidth;
+      reel.style.transform = '';
+      reel.style.animation = stepKeys(S.fw, a, b) + ' ' + dur.toFixed(3) + 's steps(' + k + ') forwards';
+      return new Promise(function (res) {
+        var done = false;
+        function end() {
+          if (done) return;
+          done = true;
+          reel.removeEventListener('animationend', onEnd);
+          if (my === tok) set(b);
+          res();
+        }
+        function onEnd(e) { if (e.target === reel) end(); }
+        reel.addEventListener('animationend', onEnd);
+        later(dur * 1000 + 700, end);
+      });
+    };
+    // stop a loop on the frame on screen (or on the frame asked for)
+    p.stop = function (at) {
+      tok++;
+      if (loop && at == null) {
+        var f = Math.floor((now() - loop.t0) / 1000 * loop.fps) % S.n;
+        at = loop.reverse ? S.n - 1 - f : f;
+      }
+      loop = null;
+      set(at == null ? p.frame : at);
+    };
+    return p;
+  }
+
+  // Slide an element along x (translateX) at a steady pace: a CSS animation, so it pauses
+  // with the page. Returns a promise; stopMoves() halts every slide where it is.
+  var moves = [];
+  function xOf(el) {
+    var m = /matrix\(([^)]+)\)/.exec(getComputedStyle(el).transform || '');
+    return m ? parseFloat(m[1].split(',')[4]) : 0;
+  }
+  function moveX(el, x0, x1, ms) {
+    el.style.animation = 'none';
+    el.style.transform = 'translateX(' + x1 + 'px)';
+    if (reduced || ms <= 0 || x0 === x1) return Promise.resolve(x1);
+    void el.offsetWidth;
+    var name = keyRule('mv_' + nm(x0) + '_' + nm(x1),
+      'from { transform: translateX(' + x0 + 'px); } to { transform: translateX(' + x1 + 'px); }');
+    el.style.animation = name + ' ' + (ms / 1000).toFixed(3) + 's linear forwards';
+    return new Promise(function (res) {
+      var mv = { el: el, done: false };
+      function end(x) {
+        if (mv.done) return;
+        mv.done = true;
+        el.removeEventListener('animationend', onEnd);
+        moves = moves.filter(function (m) { return m !== mv; });
+        el.style.transform = 'translateX(' + x + 'px)';
+        el.style.animation = 'none';
+        res(x);
+      }
+      function onEnd(e) { if (e.target === el) end(x1); }
+      mv.stop = function () { end(xOf(el)); };
+      el.addEventListener('animationend', onEnd);
+      later(ms + 800, function () { end(x1); });
+      moves.push(mv);
+    });
+  }
+  function stopMoves() { var m = moves.slice(); for (var i = 0; i < m.length; i++) m[i].stop(); }
+
+  // ---------- Yeti ----------
+  // Lying on his blanket he is one of the lying paintings (all the same framing), with
+  // slow breathing on top and small life: a blink, an ear flick, a tail swish, a look
+  // round at the room. A small scheduler gives him a day: mostly resting, naps, sitting
+  // up, standing at the rail, a stretch, and now and then a patrol: up, along the porch
+  // and out past the right post, seen far off on the lawn by the pond, and back. At night
+  // he sleeps. A message always brings him back to the blanket, alert, then watching.
+  // MP.scene.yeti.debug('patrol' | 'return' | 'far' | 'sit' | 'rail' | 'stretch' |
+  // 'shake' | 'nap' | 'side' | 'sleep' | 'rest') runs one part of his day now.
+  var yeti = (function () {
+    var LIE = { resting: 'yeti-resting', blink: 'yeti-blink', alert: 'yeti-alert', watching: 'yeti-watching',
+      asleep: 'yeti-asleep', 'asleep-side': 'yeti-asleep-side', 'asleep-lit': 'yeti-asleep-lit' };
+    var LIE_STRIP = { ears: 'yeti-ears', headturn: 'yeti-headturn', tail: 'yeti-tail' };
+    var UP_STRIP = { getup: 'yeti-getup', walk: 'yeti-walk', sit: 'yeti-sit', stretch: 'yeti-stretch', shake: 'yeti-shake' };
+    var UP = { sitting: 'yeti-sitting', lookback: 'yeti-sitting-lookback', snow: 'yeti-snow', rail: 'yeti-standing-rail' };
+    var OFF_X = 1960;                 // walked out past the right post, out of the picture
+    var STRIDE = 380, WALK_FPS = 9;   // stage px a walk cycle (8 frames), so feet do not slide
+    var items = {}, cur = null, z = 1;
+    var where = 'lie', pose = 'resting', X = 0, flipDir = 1;
+    var alt = 30, weather = 'clear', todNight = false, started = false;
+
+    function item(k) {
+      if (items[k]) return items[k];
+      var d = document.createElement('div'), it = { key: k, el: d };
+      d.className = 'yItem';
+      if (LIE[k]) {
+        it.g = 'lie';
+        d.innerHTML = k === 'asleep-lit' ? MP.art.solo(LIE[k], ' width="840" height="553"') : MP.art.pair(LIE[k], ' width="840" height="553"');
+        $.yBreath.appendChild(d);
+      } else if (LIE_STRIP[k] || UP_STRIP[k]) {
+        var name = LIE_STRIP[k] || UP_STRIP[k];
+        it.g = LIE_STRIP[k] ? 'lie' : 'up';
+        it.S = MP.art.STRIPS[name];
+        var box = MP.art.stripEl(name);
+        d.appendChild(box);
+        it.strip = player(box, it.S);
+        (it.g === 'lie' ? $.yBreath : $.yScale).appendChild(d);
+      } else {
+        it.g = 'up';
+        d.innerHTML = MP.art.pair(UP[k], ' width="680" height="500"');
+        $.yScale.appendChild(d);
+      }
+      items[k] = it;
+      return it;
     }
-    function apply() {
-      var s = hold || base;
-      if (s === current) return;
-      current = s;
-      showPose(STATE_POSE[s] || 'resting');
-      $.yeti.setAttribute('class', 'y-' + s);
+    function ready(it) {
+      return Promise.race([loaded(it.el), new Promise(function (r) { setTimeout(r, 2500); })]);
     }
+    function classes() {
+      var c = cur ? (cur.g === 'up' ? 'y-up' : (/^asleep/.test(cur.key) ? 'y-asleep' : 'y-lie')) : 'y-away';
+      if ($.yeti.className !== c) $.yeti.className = c;
+    }
+    // Show one painting or strip (at frame f), fading it in over the one before (ms).
+    function swap(k, ms, f) {
+      var it = k ? item(k) : null;
+      return (it ? ready(it) : Promise.resolve()).then(function () {
+        if (it && it.strip && f != null) it.strip.show(f);
+        if (it === cur) return;
+        var prev = cur;
+        cur = it;
+        if (it) {
+          it.el.style.zIndex = ++z;
+          it.el.style.transition = ms ? 'opacity ' + ms + 'ms ease' : 'none';
+          void it.el.offsetWidth;
+          it.el.classList.remove('out');
+          it.el.classList.add('on');
+        }
+        if (prev) {
+          if (ms) {
+            // the old one fades out under the new one: alone to nothing, or in the second
+            // half of the fade, so a head that moves does not linger and then pop away
+            prev.el.style.transition = 'opacity ' + (it ? ms / 2 : ms) + 'ms ease' + (it ? ' ' + ms / 2 + 'ms' : '');
+            prev.el.classList.add('out');
+            setTimeout(function () { if (cur !== prev) prev.el.classList.remove('on'); prev.el.classList.remove('out'); }, ms + 30);
+          } else prev.el.classList.remove('on', 'out');
+        }
+        classes();
+        if (ms) return new Promise(function (r) { setTimeout(r, reduced ? 1200 : ms); });
+      });
+    }
+    // play a strip from frame a to b (reduced motion: simply fade to its last frame)
+    function strip(k, a, b, fps, fade) {
+      if (reduced) return swap(k, 1200, b);
+      return swap(k, fade || 0, a).then(function () { return item(k).strip.play({ from: a, to: b, fps: fps }); });
+    }
+    function setFlip(d) {
+      flipDir = d;
+      $.yFlip.style.transform = d < 0 ? 'scaleX(-1)' : '';
+    }
+    function lyingPose(p) { // resting / alert / watching / asleep / asleep-side
+      if (p === 'asleep' && todNight) p = 'asleep-lit';
+      return p;
+    }
+    function setPose(p, ms) { pose = p; return swap(lyingPose(p), ms); }
+
+    // ---- waits that a message (or a debug call) can cut short ----
+    var R = 0, stepP = Promise.resolve(), waits = [], calm = false;
+    function sleep(ms) {
+      return new Promise(function (res) {
+        var w = { res: res };
+        w.t = setTimeout(function () { waits = waits.filter(function (x) { return x !== w; }); res(); }, ms);
+        waits.push(w);
+      });
+    }
+    function cancel() {
+      R++;
+      calm = false;
+      var w = waits; waits = [];
+      for (var i = 0; i < w.length; i++) { clearTimeout(w[i].t); w[i].res(); }
+      stopMoves();
+      idleStop();
+    }
+    // run steps one after another while this routine is still the current one
+    function run(steps) {
+      var id = ++R, p = Promise.resolve();
+      steps.forEach(function (fn) {
+        p = p.then(function () {
+          if (id !== R) return;
+          stepP = Promise.resolve(fn()).catch(function (e) { if (window.console) console.error(e); });
+          return stepP;
+        });
+      });
+      return p.then(function () { return id === R; });
+    }
+
+    // ---- getting up, lying down, walking ----
+    function getUp() {
+      calm = false; idleStop();
+      return strip('getup', 0, 5, 7, 160).then(function () { where = 'up'; });
+    }
+    function lieDown() {
+      return strip('getup', 5, 0, 7).then(function () { return setPose('resting', 200); }).then(function () { where = 'lie'; });
+    }
+    function walkTo(x1, dir, hurry) {
+      setFlip(dir);
+      where = 'walking';
+      var fps = hurry ? 13 : WALK_FPS, speed = STRIDE * fps / 8;
+      if (reduced) { // he does not walk: he simply goes, or comes
+        X = x1;
+        return swap(null, 1200).then(function () { $.yWalk.style.transform = 'translateX(' + x1 + 'px)'; return x1; });
+      }
+      var w = item('walk');
+      return swap('walk', 0).then(function () {
+        w.strip.play({ loop: true, fps: fps });
+        return moveX($.yWalk, X, x1, Math.abs(x1 - X) / speed * 1000);
+      }).then(function (x) {
+        X = x;
+        w.strip.stop(0);
+        return x;
+      });
+    }
+    function walkOut() {
+      return walkTo(OFF_X, 1).then(function (x) {
+        if (x >= OFF_X - 1) { where = 'off'; return swap(null, 0); }
+      });
+    }
+    // back onto the blanket from wherever he is (also the start of a message)
+    function walkBack(hurry) {
+      if (where === 'off') { X = OFF_X; $.yWalk.style.transform = 'translateX(' + X + 'px)'; }
+      return walkTo(0, -1, hurry).then(function () {
+        setFlip(1); // turns round on the blanket
+        where = 'up';
+        return swap(reduced ? null : 'getup', 0, 5);
+      }).then(function () {
+        if (!hurry && weather === 'snow') return shake();
+      }).then(lieDown);
+    }
+    function shake() {
+      return strip('shake', 0, 4, 8, 120).then(function () { return sleep(500); })
+        .then(function () { return swap('getup', 160, 5); });
+    }
+    function sitUp() {
+      return getUp().then(function () { return strip('sit', 0, 3, 6); })
+        .then(function () { return swap('sitting', 0); }).then(function () { where = 'sit'; });
+    }
+    function sitDown() {
+      return (cur && cur.key !== 'sitting' ? swap('sitting', 500) : Promise.resolve())
+        .then(function () { return strip('sit', 3, 0, 6); })
+        .then(function () { where = 'up'; return swap('getup', 0, 5); }).then(lieDown);
+    }
+    function fromRail() {
+      return swap('getup', 500, 5).then(function () { where = 'up'; }).then(lieDown);
+    }
+    // whatever he is doing, end on the blanket, lying
+    function comeBack(hurry) {
+      calm = false; idleStop(); farHide();
+      if (where === 'lie') return Promise.resolve();
+      if (where === 'sit') return sitDown();
+      if (where === 'rail') return fromRail();
+      if (where === 'up') { setFlip(1); return lieDown(); }
+      return walkBack(hurry);  // walking, or away
+    }
+
+    // ---- far off on the lawn ----
+    var far = { items: {}, cur: null };
+    function farItem(k) {
+      if (far.items[k]) return far.items[k];
+      var d = document.createElement('div'), it = { el: d };
+      d.className = 'fItem';
+      if (k === 'walk') {
+        var box = MP.art.stripEl('yeti-far-walk');
+        d.appendChild(box);
+        it.strip = player(box, MP.art.STRIPS['yeti-far-walk']);
+      } else d.innerHTML = MP.art.pair('yeti-far-sit', ' width="136" height="100"');
+      $.fScale.appendChild(d);
+      far.items[k] = it;
+      return it;
+    }
+    function farShow(k) {
+      var it = farItem(k);
+      if (far.cur && far.cur !== it) far.cur.el.classList.remove('on');
+      it.el.classList.add('on');
+      far.cur = it;
+    }
+    function farHide() {
+      if (!$.farYeti) return;
+      $.farYeti.classList.remove('on');
+      var w = far.items.walk;
+      if (w) setTimeout(function () { w.strip.stop(0); }, 1300);
+    }
+    var FAR_STEP = 20, FAR_FPS = 6; // px per cycle (4 frames)
+    function farIn() {
+      var v = (MP.art.VIEWS[viewNow] || MP.art.VIEWS.winter).far;
+      far.v = v;
+      $.farYeti.style.transform = 'translate(' + v[0] + 'px,' + v[2] + 'px)';
+      $.fFlip.style.transform = v[1] < v[0] ? 'scaleX(-1)' : '';
+      var dx = v[1] - v[0];
+      if (reduced) {
+        $.fWalk.style.transform = 'translateX(' + dx + 'px)';
+        farShow('sit'); $.farYeti.classList.add('on');
+        return sleep(1300);
+      }
+      $.fWalk.style.transform = 'translateX(0px)';
+      farShow('walk');
+      farItem('walk').strip.play({ loop: true, fps: FAR_FPS });
+      return ready(farItem('walk')).then(function () {
+        $.farYeti.classList.add('on');
+        return moveX($.fWalk, 0, dx, Math.abs(dx) / (FAR_STEP * FAR_FPS / 4) * 1000);
+      }).then(function () { farItem('walk').strip.stop(0); farShow('sit'); });
+    }
+    function farOut() {
+      var v = far.v, dx = v[1] - v[0];
+      if (reduced) { farHide(); return sleep(1300); }
+      $.fFlip.style.transform = v[1] < v[0] ? '' : 'scaleX(-1)'; // turns and goes back
+      farShow('walk');
+      farItem('walk').strip.play({ loop: true, fps: FAR_FPS });
+      var ms = Math.abs(dx) / (FAR_STEP * FAR_FPS / 4) * 1000;
+      var fade = setTimeout(farHide, Math.max(0, ms - 1300));
+      return moveX($.fWalk, dx, 0, ms).then(function () { clearTimeout(fade); farHide(); return sleep(1300); });
+    }
+
+    // ---- small life while he rests ----
+    var idleTok = 0, idleBusy = false;
+    function idleStop() {
+      idleTok++;
+      if (idleBusy && cur && (cur.key === 'blink' || LIE_STRIP[cur.key])) swap('resting', 0);
+      idleBusy = false;
+    }
+    function idleOK() { return calm && !idleBusy && pose === 'resting' && where === 'lie' && !document.hidden && !reduced; }
+    function blinkLoop() {
+      later(life(4000, 9000), function () {
+        if (idleOK()) {
+          var t = idleTok;
+          idleBusy = true;
+          swap('blink', 0).then(function () {
+            setTimeout(function () { if (t === idleTok) { swap('resting', 0); idleBusy = false; } }, 180);
+          });
+        }
+        blinkLoop();
+      });
+    }
+    function lifeLoop() {
+      later(life(14000, 45000), function () {
+        if (idleOK()) {
+          var t = idleTok, r = Math.random(), p;
+          function ok() { return t === idleTok; }
+          idleBusy = true;
+          if (r < 0.4) { // an ear flick
+            p = strip('ears', 0, 2, 12).then(function () { if (ok()) return item('ears').strip.play({ from: 2, to: 0, fps: 12 }); });
+          } else if (r < 0.75) { // a slow tail swish
+            p = strip('tail', 0, 2, 7).then(function () { if (ok()) return item('tail').strip.play({ from: 2, to: 0, fps: 7 }); })
+              .then(function () { if (ok()) return item('tail').strip.play({ from: 0, to: 3, fps: 7 }); });
+          } else { // a look at the room, and back to the view
+            p = strip('headturn', 0, 2, 5).then(function () { if (ok()) return sleep(rand(1500, 3500)); })
+              .then(function () { if (ok()) return item('headturn').strip.play({ from: 2, to: 3, fps: 5 }); });
+          }
+          p.then(function () { if (ok()) { swap('resting', 0); idleBusy = false; } });
+        }
+        lifeLoop();
+      });
+    }
+
+    // ---- his day ----
+    var nextPatrol = 0, msg = false, holdS = null, back = true, holdSince = 0;
+    function isNight() { return alt < -6; }
+    function rest(a, b) {
+      return [
+        function () { where = 'lie'; return pose === 'resting' ? null : setPose('resting', 900); },
+        function () { calm = true; return sleep(mins(a, b)); },
+        function () { calm = false; idleStop(); }
+      ];
+    }
+    var ROUTINES = {
+      rest: function () { return rest(3, 10); },
+      nap: function () {
+        var side = Math.random() < 0.35;
+        return [
+          function () { return setPose('asleep', 1100); },
+          function () { return sleep(mins(side ? 5 : 10, side ? 12 : 30)); },
+          function () { if (side) return setPose('asleep-side', 1100); },
+          function () { if (side) return sleep(mins(5, 15)); },
+          function () { return setPose('resting', 800); },
+          function () { if (Math.random() < 0.6 && !isNight()) return getUp().then(stretchUp).then(lieDown); }
+        ];
+      },
+      sit: function () {
+        return [sitUp,
+          function () { return sleep(mins(1, 3)); },
+          function () { if (Math.random() < 0.5) return swap('lookback', 450).then(function () { return sleep(rand(6000, 20000) / Math.min(FAST, 3)); }).then(function () { return swap('sitting', 450); }); },
+          function () { return sleep(mins(1, 3)); },
+          function () { if (weather === 'snow') return swap('snow', 4000).then(function () { return sleep(mins(1, 2)); }); },
+          sitDown];
+      },
+      rail: function () {
+        return [getUp,
+          function () { return swap('rail', 500).then(function () { where = 'rail'; }); },
+          function () { return sleep(mins(1, 4)); },
+          fromRail];
+      },
+      stretch: function () { return [getUp, stretchUp, lieDown]; },
+      shake: function () { return [getUp, shake, lieDown]; },
+      patrol: function () {
+        return [getUp,
+          function () { return sleep(600); },
+          walkOut,
+          function () { return sleep(mins(1, 3)); },     // the blanket sits empty
+          farIn,
+          function () { return sleep(mins(2, 6)); },     // sitting by the pond
+          farOut,
+          function () { return sleep(mins(1, 3)); },
+          function () { return walkBack(false); },
+          function () { nextPatrol = now() + mins(45, 90); }];
+      },
+      far: function () { return [farIn, function () { return sleep(mins(1, 2)); }, farOut]; },
+      side: function () { return [function () { return setPose('asleep-side', 1000); }, function () { return sleep(mins(5, 15)); }]; },
+      'return': function () { return [function () { return walkBack(false); }]; },
+      sleep: function () {
+        return [
+          function () { return setPose(pose === 'asleep-side' ? 'asleep-side' : 'asleep', 2500); },
+          function () { return sleep(mins(20, 60)); },
+          function () { if (Math.random() < 0.3) return setPose(pose === 'asleep' ? 'asleep-side' : 'asleep', 3000); }  // a rare turn
+        ];
+      }
+    };
+    function stretchUp() {
+      return strip('stretch', 0, 2, 4).then(function () { return sleep(1300); })
+        .then(function () { return item('stretch').strip.play({ from: 2, to: 3, fps: 4 }); })
+        .then(function () { return swap('getup', 0, 5); });
+    }
+    function choose() {
+      if (isNight()) return ROUTINES.sleep();
+      if (/^asleep/.test(pose)) return [function () { return setPose('resting', 1500); }].concat(rest(1, 3));
+      if (!nextPatrol) nextPatrol = now() + mins(20, 60);
+      if (now() >= nextPatrol && !bird.isPerched() && !msg) return ROUTINES.patrol();
+      var r = Math.random();
+      if (r < 0.5) return ROUTINES.rest();
+      if (r < 0.68) return ROUTINES.nap();
+      if (r < 0.82) return ROUTINES.sit();
+      if (r < 0.93) return ROUTINES.rail();
+      return ROUTINES.stretch();
+    }
+    function next() {
+      if (msg) return;
+      run(choose()).then(function (ok) { if (ok && !msg) next(); });
+    }
+    function restart(first) {
+      if (msg) return;
+      run(first || rest(0.5, 2)).then(function (ok) { if (ok && !msg) next(); });
+    }
+
+    // ---- messages ----
+    function applyHold() {
+      if (!holdS) {
+        msg = false;
+        setPose('resting', 700);
+        restart();
+        return;
+      }
+      holdSince = now();
+      setPose(holdS === 'watching' ? 'watching' : 'alert', holdS === 'watching' ? 700 : 200);
+    }
+
     return {
-      start: function () { showPose('resting'); apply(); },
-      ambient: function (alt, w) { base = alt < -6 ? 'asleep' : 'resting'; apply(); },
-      hold: function (s) { hold = s; apply(); },
-      release: function () { hold = null; apply(); },
-      state: function () { return current; }
+      start: function () {
+        swap('resting', 0);
+        blinkLoop(); lifeLoop();
+        // let the other paintings load quietly once the scene is up
+        setTimeout(function () {
+          var k;
+          for (k in LIE) item(k);
+          for (k in LIE_STRIP) item(k);
+          for (k in UP_STRIP) item(k);
+          for (k in UP) item(k);
+          farItem('walk'); farItem('sit');
+        }, 4000);
+      },
+      ambient: function (a, w, tn) {
+        alt = a; weather = w;
+        if (tn !== todNight) {
+          todNight = tn;
+          if (cur && (cur.key === 'asleep' || cur.key === 'asleep-lit')) swap(lyingPose('asleep'), 2500);
+        }
+        if (!started) {
+          started = true;
+          if (isNight()) { pose = 'asleep'; swap(lyingPose('asleep'), 0); }
+          restart(isNight() ? ROUTINES.sleep() : null);
+        }
+        // a long wait with the cardinal at night: he dozes off
+        if (msg && back && holdS === 'watching' && isNight() && pose === 'watching' && now() - holdSince > mins(10, 10)) setPose('asleep', 3000);
+      },
+      hold: function (s) {
+        holdS = s;
+        if (!msg) {
+          msg = true; back = false;
+          var p = stepP;
+          cancel();
+          stepP = p.then(function () { return comeBack(true); }).then(function () { back = true; applyHold(); });
+        } else if (back) applyHold();
+      },
+      release: function () { holdS = null; if (back && msg) applyHold(); },
+      state: function () { return msg ? (holdS || 'resting') : (where === 'lie' ? pose : where); },
+      debug: function (name) {
+        if (!ROUTINES[name]) return 'unknown: ' + Object.keys(ROUTINES).join(', ');
+        if (msg) return 'busy with a message';
+        var p = stepP;
+        cancel();
+        stepP = p.then(function () {
+          if (name === 'return' || name === 'far') {  // start from away
+            if (where !== 'off') { farHide(); X = OFF_X; where = 'off'; $.yWalk.style.transform = 'translateX(' + X + 'px)'; return swap(null, reduced ? 1200 : 400); }
+            return;
+          }
+          return comeBack(false);
+        }).then(function () {
+          if (name === 'patrol') nextPatrol = 0;
+          var steps = ROUTINES[name]();
+          if (name === 'far') steps = steps.concat(function () { return walkBack(false); });
+          restart(steps);
+        });
+        return name;
+      }
     };
   })();
 
   // ---------- the cardinal ----------
-  // One painting (perched, facing left). In flight he tilts along his path and bobs.
-  // Expected later: cardinal-fly-strip (6 frames), cardinal-fly-letter-strip,
-  // cardinal-land-strip (4), cardinal-hop-strip (3), cardinal-perched-tilt,
-  // cardinal-perched-letter, cardinal-asleep.
+  // Paintings (perched, head tilt, asleep, with the letter in his beak) and strips (wing
+  // beats with and without the letter, landing, a hop). He flies in on the wing strip,
+  // facing the way he goes, and lands with the landing strip, whose last frame is the
+  // perched painting itself, feet on the rail. He waits holding the letter; once she has
+  // it he looks about and hops now and then. Waiting on at night he tucks his head in
+  // and sets the letter down on the rail beside him.
   var bird = (function () {
-    var anim = null, perched = false;
-    function show(on) { css($.cardinal, 'opacity', on ? '1' : '0'); css($.cardinal, 'visibility', on ? 'visible' : 'hidden'); }
-    function place(x, y, dir, rot, bob) {
-      $.cardinal.style.transform = 'translate(' + x.toFixed(1) + 'px,' + (y + (bob || 0)).toFixed(1) + 'px) rotate(' + (rot || 0).toFixed(2) + 'deg) scale(' + dir + ',1)';
+    var STILL = { perched: 'cardinal-perched', tilt: 'cardinal-perched-tilt', asleep: 'cardinal-asleep', letter: 'cardinal-perched-letter' };
+    var STRIP = { fly: 'cardinal-fly', 'fly-letter': 'cardinal-fly-letter', land: 'cardinal-land', 'land-letter': 'cardinal-land-letter', hop: 'cardinal-hop' };
+    var items = {}, cur = null, anim = null, perched = false, hasLetter = false, dozing = false, waitSince = 0, idleT = null, idleTok = 0;
+    function item(k) {
+      if (items[k]) return items[k];
+      var d = document.createElement('div'), it = { el: d }, b = G.bird;
+      d.className = 'cItem';
+      if (STILL[k]) {
+        d.style.cssText = 'left:' + (-b.footX) + 'px;top:' + (-b.footY) + 'px;width:' + b.w + 'px;height:' + b.h + 'px';
+        d.innerHTML = MP.art.pair(STILL[k], ' width="' + b.w + '" height="' + b.h + '"');
+      } else {
+        var S = MP.art.STRIPS[STRIP[k]], box = MP.art.stripEl(STRIP[k]);
+        d.style.cssText = 'left:' + S.x + 'px;top:' + S.y + 'px';
+        d.appendChild(box);
+        it.strip = player(box, S);
+      }
+      $.cBird.appendChild(d);
+      items[k] = it;
+      return it;
     }
+    function showB(k, f) {
+      var it = item(k);
+      if (it.strip && f != null) it.strip.show(f);
+      if (cur && cur !== it) cur.el.classList.remove('on');
+      it.el.classList.add('on');
+      cur = it;
+      return it;
+    }
+    function show(on) { css($.cardinal, 'opacity', on ? '1' : '0'); css($.cardinal, 'visibility', on ? 'visible' : 'hidden'); }
+    function place(x, y, dir, rot) {
+      $.cardinal.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px) rotate(' + (rot || 0).toFixed(2) + 'deg) scale(' + dir + ',1)';
+    }
+    function railEnv(on) { css($.railEnvelope, 'opacity', on ? '1' : '0'); }
     function bez(p0, p1, p2, p3, t) {
       var u = 1 - t;
       return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3;
     }
     function fly(path, ms, ease, dir, done) {
       var token = anim = {};
-      $.cBird.setAttribute('class', 'flying');
+      $.cBird.className = 'flying';
       show(true);
       if (reduced) { place(path[3][0], path[3][1], dir); done(); return; }
       var t0 = null, px = null, py = null, rot = 0;
@@ -357,49 +932,102 @@
         if (px !== null && (Math.abs(x - px) + Math.abs(y - py)) > 0.5) {
           // nose up when climbing, down when diving; facing left (dir 1) nose up is clockwise
           var climb = Math.atan2(py - y, Math.abs(x - px)) * 180 / Math.PI;
-          var target = clamp(climb * 0.55, -18, 18) * (dir === 1 ? 1 : -1);
+          var target = clamp(climb * 0.45, -14, 14) * (dir === 1 ? 1 : -1);
           rot += (target - rot) * 0.15;
         }
         px = x; py = y;
-        // a gentle bob for the wingbeats he does not have yet, calming as he lands
         var calm = Math.min(1, (1 - t) * 4);
-        var bob = Math.sin(ts / 1000 * Math.PI * 2 * 2.6) * 5 * calm;
-        place(x, y, dir, rot * calm, bob);
-        if (t < 1) MP.nextFrame(step); else { anim = null; place(x, y, dir, 0, 0); done(); }
+        place(x, y, dir, rot * calm);
+        if (t < 1) MP.nextFrame(step); else { anim = null; place(x, y, dir, 0); done(); }
       }
       MP.nextFrame(step);
     }
+    var LAND_DY = -26; // the landing strip starts with his feet this far above the rail
+    function perchX() { return G.bird.perchX; }
     function perchY() { return G.bird.perchY; }
+
+    function stopIdle() {
+      idleTok++;
+      clearTimeout(idleT);
+      if (cur && (cur === items.tilt || cur === items.hop) && perched) showB('perched');
+    }
+    function startIdle() {
+      stopIdle();
+      var t = idleTok;
+      idleT = later(rand(5000, 14000), function () {
+        if (t !== idleTok || !perched || hasLetter || reduced) return;
+        if (Math.random() < 0.6) { // a tilt of the head
+          showB('tilt');
+          idleT = later(rand(1400, 3200), function () { if (t === idleTok) { showB('perched'); startIdle(); } });
+        } else { // a hop on the spot
+          showB('hop', 0);
+          items.hop.strip.play({ from: 0, to: 2, fps: 10 }).then(function () {
+            if (t === idleTok) { setTimeout(function () { if (t === idleTok) { showB('perched'); startIdle(); } }, 120); }
+          });
+        }
+      });
+    }
+    function wake() {
+      if (!dozing) return;
+      dozing = false;
+      railEnv(false);
+      if (perched) showB(hasLetter ? 'letter' : 'perched');
+    }
     return {
-      // envelope: true when it carries a letter in its beak
+      // carry: true when he brings a letter in his beak
       flyIn: function (carry, done) {
-        css($.cCarry, 'opacity', carry ? '1' : '0');
-        var y = perchY(), x = G.bird.perchX;
-        fly([[2100, 110], [1760, -30], [x + 120, y - 260], [x, y]], 3400, function (t) { return 1 - Math.pow(1 - t, 2.4); }, 1, function () {
-          $.cBird.setAttribute('class', 'perched landing');
-          perched = true;
-          setTimeout(function () { $.cBird.setAttribute('class', 'perched'); }, 700);
-          if (done) done();
+        stopIdle(); wake(); railEnv(false);
+        hasLetter = !!carry; perched = false;
+        var k = carry ? 'fly-letter' : 'fly', lk = carry ? 'land-letter' : 'land';
+        var y = perchY(), x = perchX();
+        item(lk); item(carry ? 'letter' : 'perched'); // make sure the landing is loading
+        showB(k, 0).strip.play({ loop: true, fps: 14 });
+        fly([[2100, 110], [1760, -30], [x + 120, y - 260], [x, y + LAND_DY]], 3400, function (t) { return 1 - Math.pow(1 - t, 2.4); }, 1, function () {
+          items[k].strip.stop();
+          place(x, y, 1, 0);
+          showB(lk, 0).strip.play({ fps: 9 }).then(function () {
+            showB(carry ? 'letter' : 'perched');
+            $.cBird.className = 'perched';
+            perched = true; waitSince = now();
+            if (!carry) startIdle();
+            if (done) done();
+          });
         });
       },
-      setDown: function () { // puts the envelope on the rail beside him
-        css($.cCarry, 'opacity', '0');
-        css($.railEnvelope, 'opacity', '1');
+      setDown: function () { waitSince = now(); }, // he waits with the letter in his beak
+      pickUp: function () { stopIdle(); wake(); railEnv(false); hasLetter = true; if (perched) showB('letter'); },
+      clearRail: function () { // she has the letter
+        wake(); railEnv(false);
+        if (hasLetter && perched) { hasLetter = false; showB('perched'); startIdle(); }
+        hasLetter = false;
       },
-      pickUp: function () { css($.railEnvelope, 'opacity', '0'); css($.cCarry, 'opacity', '1'); },
-      clearRail: function () { css($.railEnvelope, 'opacity', '0'); },
       flyOut: function (carry, done) {
-        css($.railEnvelope, 'opacity', '0');
-        css($.cCarry, 'opacity', carry ? '1' : '0');
-        var y = perchY(), x = G.bird.perchX;
+        stopIdle(); wake(); railEnv(false);
+        hasLetter = !!carry;
+        var y = perchY(), x = perchX(), lk = carry ? 'land-letter' : 'land', k = carry ? 'fly-letter' : 'fly';
         perched = false;
-        fly([[x, y], [x + 90, y - 160], [1700, 40], [2140, -160]], 2900, function (t) { return t * t * (1.6 - 0.6 * t); }, -1, function () {
-          show(false);
-          if (done) done();
+        $.cBird.className = 'flying';
+        place(x, y, -1, 0); // turns round on the rail, then lifts off
+        showB(lk, 3).strip.play({ from: 3, to: 0, fps: 11 }).then(function () {
+          showB(k, 0).strip.play({ loop: true, fps: 14 });
+          fly([[x, y + LAND_DY], [x + 90, y - 186], [1700, 40], [2140, -160]], 2900, function (t) { return t * t * (1.6 - 0.6 * t); }, -1, function () {
+            items[k].strip.stop();
+            show(false);
+            if (done) done();
+          });
         });
       },
-      hide: function () { anim = null; perched = false; show(false); },
-      isPerched: function () { return perched; }
+      // night: a cardinal still waiting with the letter dozes, the letter on the rail
+      night: function (isNight) {
+        if (perched && hasLetter && isNight && !dozing && now() - waitSince > mins(5, 5)) {
+          dozing = true;
+          showB('asleep');
+          railEnv(true);
+        } else if (dozing && !isNight) wake();
+      },
+      hide: function () { anim = null; perched = false; hasLetter = false; dozing = false; stopIdle(); railEnv(false); show(false); },
+      isPerched: function () { return perched; },
+      preload: function () { for (var k in STILL) item(k); for (k in STRIP) item(k); }
     };
   })();
 

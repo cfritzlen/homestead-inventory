@@ -4,7 +4,8 @@
   and the painted scene laid over it as HTML layers in <div id="art"> (made here, right
   after the svg): the view of the hillside and pond for each season, the timber porch,
   the bell, the blanket, Yeti, the cardinal, the coop and the chairs by the pond, mist,
-  the evening wash and the lantern glow. Every painting comes as a day and a night image
+  the evening wash and the lantern glow. Also the table of flip-book strips (STRIPS) and
+  the strip box (stripEl) that scene.js plays. Every painting comes as a day and a night image
   (porch/art/<name>-day.webp and <name>-night.webp, made by porch/art/build-art.py);
   scene.js cross-fades them by the height of the sun.
   Also small icons used by the panels and the phone (sun and moon faces, weather marks,
@@ -97,17 +98,62 @@
     return '<img class="pd" alt="" draggable="false" src="' + ART + name + '-day.webp"' + (extra || '') + '>' +
       '<img class="pn" alt="" draggable="false" src="' + ART + name + '-night.webp"' + (extra || '') + '>';
   }
+  // A painting that already carries its own light (no day/night pair): shown as it is
+  function solo(name, extra) {
+    return '<img class="ps" alt="" draggable="false" src="' + ART + name + '.webp"' + (extra || '') + '>';
+  }
+
+  // ---------- flip-book strips ----------
+  // Mirrors STRIPS in porch/art/build-art.py (the build checks it): frame count n and the
+  // stored frame box fw x fh, frames side by side in one image (<name>-day/-night.webp).
+  // s, x, y: how the box is shown in its group (scale, then the box's top-left in the
+  // group's own pixels). Groups: 'lie' = the #yeti box (840x553), 'stand' = the #yeti box
+  // too (standing Yeti is the lying dog at 1.55x, see build-art.py), 'far' = the far Yeti's
+  // feet, 'bird' = the cardinal's feet (fly: the point under his breast).
+  var STAND = { s: 1.55, x: -116, y: -193 };
+  var STRIPS = {
+    'yeti-ears':           { n: 3, fw: 840, fh: 553, g: 'lie' },
+    'yeti-headturn':       { n: 4, fw: 840, fh: 553, g: 'lie' },
+    'yeti-tail':           { n: 4, fw: 840, fh: 553, g: 'lie' },
+    'yeti-getup':          { n: 6, fw: 680, fh: 500, g: 'stand' },  // lying -> standing
+    'yeti-walk':           { n: 8, fw: 680, fh: 500, g: 'stand' },  // one stride a cycle
+    'yeti-sit':            { n: 4, fw: 680, fh: 500, g: 'stand' },  // standing -> sitting
+    'yeti-stretch':        { n: 4, fw: 800, fh: 500, g: 'stand' },  // stand, bow, yawn, stand
+    'yeti-shake':          { n: 5, fw: 680, fh: 500, g: 'stand' },  // snowy -> shaken off
+    'yeti-far-walk':       { n: 4, fw: 136, fh: 100, g: 'far' },
+    'cardinal-fly':        { n: 6, fw: 291, fh: 212, g: 'bird', x: -132, y: -146 },
+    'cardinal-fly-letter': { n: 6, fw: 291, fh: 212, g: 'bird', x: -132, y: -146 },
+    'cardinal-land':       { n: 4, fw: 263, fh: 278, g: 'bird', x: -104, y: -203 },  // last frame = perched
+    'cardinal-land-letter': { n: 4, fw: 263, fh: 278, g: 'bird', x: -104, y: -203 },
+    'cardinal-hop':        { n: 3, fw: 218, fh: 224, g: 'bird', x: -95, y: -187 }
+  };
+  // the far Yeti: shown at 0.42, his feet are at (66, 92) in the 136x100 frame
+  var FAR = { s: 0.42, footX: 66, footY: 92 };
+
+  // A strip box: an overflow-hidden window with the reel (day and night images side by
+  // side) inside, so both images always show the same frame. scene.js moves the reel.
+  function stripEl(name) {
+    var S = STRIPS[name], d = document.createElement('div');
+    d.className = 'strip';
+    d.style.width = S.fw + 'px'; d.style.height = S.fh + 'px';
+    d.innerHTML = '<div class="reel" style="width:' + (S.n * S.fw) + 'px;height:' + S.fh + 'px">' +
+      pair(name, ' width="' + (S.n * S.fw) + '" height="' + S.fh + '"') + '</div>';
+    return d;
+  }
 
   // Which hillside-and-pond painting each season shows. The views are not aligned with
   // each other, so the coop and the chairs by the water have their own place in each:
   // [left, bottom, scale] in stage pixels, always on grass or snow, never on the water.
+  // far: where Yeti is seen on his patrol: [x where he comes into sight, x where he sits,
+  // y of his feet], on the lawn between the letterbox post and the coop, in front of the
+  // pond's edge and above the porch rail.
   var VIEWS = {
-    'winter':    { coop: [1546, 706, 1], shore: [836, 714, 1] },
-    'thaw':      { coop: [1556, 728, 1], shore: [836, 734, 1] },
-    'spring':    { coop: [1550, 716, 1], shore: [836, 728, 1] },
-    'summer':    { coop: [1556, 722, 1], shore: [836, 732, 1] },
-    'autumn':    { coop: [1548, 712, 1], shore: [836, 720, 1] },
-    'late-fall': { coop: [1552, 724, 1], shore: [836, 732, 1] }
+    'winter':    { coop: [1546, 706, 1], shore: [836, 714, 1], far: [1515, 1330, 722] },
+    'thaw':      { coop: [1556, 728, 1], shore: [836, 734, 1], far: [1525, 1330, 727] },
+    'spring':    { coop: [1550, 716, 1], shore: [836, 728, 1], far: [1520, 1330, 724] },
+    'summer':    { coop: [1556, 722, 1], shore: [836, 732, 1], far: [1525, 1330, 725] },
+    'autumn':    { coop: [1548, 712, 1], shore: [836, 720, 1], far: [1515, 1330, 723] },
+    'late-fall': { coop: [1552, 724, 1], shore: [836, 732, 1], far: [1520, 1330, 726] }
   };
 
   function placed(cls, name, p) {
@@ -123,16 +169,10 @@
     return d;
   }
 
-  // A small envelope with a red wax seal; the night copy is drawn in moonlit colours
-  function envelope(night) {
-    var paper = night ? '#6b7396' : '#f5ecd6', edge = night ? '#4a5272' : '#b9a274', seal = night ? '#4a2232' : '#9b1c22', seal2 = night ? '#5c2a3c' : '#c0393e';
-    return '<rect x="-22" y="-14" width="44" height="28" rx="2" fill="' + paper + '" stroke="' + edge + '" stroke-width="1.4"/>' +
-      '<path d="M-22,-14 L0,4 L22,-14" stroke="' + edge + '" stroke-width="1.4" fill="none"/>' +
-      '<circle cx="0" cy="3" r="5.5" fill="' + seal + '"/><circle cx="0" cy="3" r="2.5" fill="' + seal2 + '"/>';
-  }
-  function envelopeSvg(w, h, inner) {
-    return '<svg viewBox="-26 -18 52 36" width="' + w + '" height="' + h + '" aria-hidden="true">' +
-      '<g class="ed">' + inner(false) + '</g><g class="en">' + inner(true) + '</g></svg>';
+  // The painted envelope (envelope.png, 54x24 at 1x), for the rail and the letterbox
+  function envelopeImg(w) {
+    var h = Math.round(w * 24 / 54);
+    return '<span class="env" style="width:' + w + 'px;height:' + h + 'px">' + pair('envelope', ' width="' + w + '" height="' + h + '"') + '</span>';
   }
 
   // Positions shared with scene.js (stage pixels)
@@ -141,15 +181,16 @@
     blanket: { left: 45, top: 878 },
     bell: { left: 1680, top: 45, w: 132, h: 300, pivotX: 61 }, // same box as BELL_BOX in build-art.py
     lantern: { x: 196, y: 296 },                            // centre of the lantern's glass
-    // the cardinal image is 167x190; his feet are at (49,149) in it
-    bird: { w: 167, h: 190, footX: 49, footY: 149, perchX: 1332, perchY: 744 },
+    // the cardinal paintings are 194x194 (whole canvas); his feet are at (64.6,150.9) in them
+    bird: { w: 194, h: 194, footX: 64.6, footY: 150.9, perchX: 1332, perchY: 744 },
     railEnvelope: { x: 1250, y: 741 }
   };
 
   function paintings() {
-    var b = GEO.bird;
     return '' +
       '<div id="views"></div>' +
+      // Yeti far off on the lawn during his patrol (scene.js places and moves him)
+      '<div id="farYeti"><div id="fWalk"><div id="fFlip"><div id="fScale" style="left:' + (-FAR.footX * FAR.s) + 'px;top:' + (-FAR.footY * FAR.s) + 'px;transform:scale(' + FAR.s + ')"></div></div></div></div>' +
       '<div id="mist">' +
       '<div class="mistband m1" style="top:380px;height:110px"></div>' +
       '<div class="mistband m2" style="top:450px;height:150px"></div>' +
@@ -161,15 +202,18 @@
       '<div class="bellSwing" style="transform-origin:' + GEO.bell.pivotX + 'px 0">' + pair('bell') +
       '<div class="bellTag"><span>Send a cardinal</span><i></i></div></div></div>' +
       '<div id="letterbox" class="hot" role="button" aria-label="Earlier letters">' +
-      '<div id="mailLetters">' + envelopeSvg(46, 32, envelope) + envelopeSvg(46, 32, envelope) + '</div></div>' +
+      '<div id="mailLetters">' + envelopeImg(46) + envelopeImg(46) + '</div></div>' +
       '<div id="blanket" class="piece" style="left:' + GEO.blanket.left + 'px;top:' + GEO.blanket.top + 'px">' + pair('blanket') + '</div>' +
-      '<div id="yeti" class="y-resting" style="left:' + GEO.yeti.left + 'px;top:' + GEO.yeti.top + 'px;width:' + GEO.yeti.w + 'px;height:' + GEO.yeti.h + 'px">' +
-      '<div id="yPose"><div id="yBreath"></div></div></div>' +
-      '<div id="railEnvelope" style="left:' + (GEO.railEnvelope.x - 23) + 'px;top:' + (GEO.railEnvelope.y - 16) + 'px">' + envelopeSvg(46, 32, envelope) + '</div>' +
+      // Yeti: lying paintings and lying strips breathe in #yBreath; standing ones live in
+      // #yScale (the same dog at 1.55x), which #yWalk carries along the porch and #yFlip
+      // turns round (about the middle of his body). scene.js fills both.
+      '<div id="yeti" style="left:' + GEO.yeti.left + 'px;top:' + GEO.yeti.top + 'px;width:' + GEO.yeti.w + 'px;height:' + GEO.yeti.h + 'px">' +
+      '<div id="yPose"><div id="yBreath"></div></div>' +
+      '<div id="yWalk"><div id="yFlip" style="transform-origin:' + (STAND.x + 317 * STAND.s) + 'px 0">' +
+      '<div id="yScale" style="left:' + STAND.x + 'px;top:' + STAND.y + 'px;transform:scale(' + STAND.s + ')"></div></div></div></div>' +
+      '<div id="railEnvelope" style="left:' + (GEO.railEnvelope.x - 27) + 'px;top:' + (GEO.railEnvelope.y - 21) + 'px">' + envelopeImg(54) + '</div>' +
       '<div id="cardinal" class="hot" role="button" aria-label="Open the letter">' +
-      '<div id="cBird" class="perched" style="transform-origin:0 0">' +
-      '<div class="cImg" style="left:' + (-b.footX) + 'px;top:' + (-b.footY) + 'px;width:' + b.w + 'px;height:' + b.h + 'px">' + pair('cardinal-perched') + '</div>' +
-      '<div id="cCarry" style="left:-74px;top:-124px">' + envelopeSvg(36, 25, envelope) + '</div></div>' +
+      '<div id="cBird" class="perched" style="transform-origin:0 0"></div>' +
       '<div class="cHit"></div></div>' +
       '<div id="wash"></div>' +
       '<div id="lampGlowG"><div class="lampFlicker"></div><div class="lampSpill"></div></div>';
@@ -257,5 +301,6 @@
       '<path d="M10 84h140" stroke-dasharray="3 5"/></svg>'
   };
 
-  MP.art = { buildScene: buildScene, icons: icons, rng: rng, viewEl: viewEl, VIEWS: VIEWS, GEO: GEO, pair: pair, base: ART };
+  MP.art = { buildScene: buildScene, icons: icons, rng: rng, viewEl: viewEl, VIEWS: VIEWS, GEO: GEO, pair: pair, solo: solo,
+    STRIPS: STRIPS, STAND: STAND, FAR: FAR, stripEl: stripEl, base: ART };
 })();

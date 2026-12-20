@@ -135,19 +135,18 @@
   function notSetUp(e) { return !!e && (e.code === '42P01' || e.code === 'PGRST205' || /bucket not found|does not exist|could not find the table/i.test(e.message || '')); }
   function alreadyThere(e) { return !!e && (e.code === '23505' || String(e.statusCode) === '409' || /already exists|duplicate/i.test(e.message || '')); }
 
-  // ---- who it is from: the kids on the Color Chart, a grown-up, or a name typed once ----
+  // ---- who it is from: the family, the kids on the Color Chart, or a name typed once ----
   function savedNames() { try { return JSON.parse(localStorage.getItem('porch-names') || '[]'); } catch (e) { return []; } }
   async function loadNames() {
-    var names = [];
+    var names = ['Jacob', 'Tina', 'Coco', 'the whole family'];   // lower case so the porch reads "A letter from the whole family"
     try {
       var k = await Auth.client.from('color_chart_kids').select('name').order('created_at');
       (k.data || []).forEach(function (r) { if (r.name && names.indexOf(r.name) < 0) names.push(r.name); });
     } catch (e) {}
     savedNames().forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); });
-    if (names.indexOf('Mom') < 0) names.push('Mom');
     var box = $('names'); box.innerHTML = '';
     names.forEach(function (n) {
-      var b = document.createElement('button'); b.className = 'chip'; b.textContent = n;
+      var b = document.createElement('button'); b.className = 'chip'; b.textContent = n.charAt(0).toUpperCase() + n.slice(1); b.setAttribute('data-name', n);
       b.onclick = function () { pick(n); };
       box.appendChild(b);
     });
@@ -170,7 +169,7 @@
   function pick(n) {
     from = n;
     try { if (n) localStorage.setItem('porch-from', n); } catch (e) {}
-    Array.prototype.forEach.call($('names').children, function (c) { c.classList.toggle('on', c.textContent === n); });
+    Array.prototype.forEach.call($('names').children, function (c) { c.classList.toggle('on', c.getAttribute('data-name') === n); });
     ready();
   }
 

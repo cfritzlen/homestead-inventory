@@ -1,7 +1,7 @@
 /*
   frame.css — FRAME. Everything inside the 1920x1080 stage: the painted layers and their
   day/night cross-fade, Yeti's breathing and states, the cardinal, the bell, the lantern
-  glow, the clouds, the clock and weather line, the note
+  glow, the flip-book strips, the clouds, the clock and weather line, the note
   bar, the Pollyanna Press ticket, and the panels (voice note, postcard, written note,
   bell, earlier letters, the paper).
   All sizes are in stage pixels (1920x1080); the stage is scaled to fit by frame-ui.js.
@@ -30,7 +30,7 @@
 #art .piece { position: absolute; transform-origin: 50% 100%; }
 #art img { display: block; -webkit-user-drag: none; }
 #art .full img { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
-#art .piece .pn, #art .cImg .pn, #art .yPoseImg .pn, #bell .pn { position: absolute; left: 0; top: 0; }
+#art .piece .pn, #bell .pn { position: absolute; left: 0; top: 0; }
 /* day and night: the night painting lies on top and follows --night (set by scene.js) */
 #art .pn { opacity: var(--night); }
 #art[data-tod="day"] .pn { display: none; }
@@ -86,42 +86,51 @@
 /* the letterbox on the post (part of the porch painting): a tap target, and letters peek out */
 #letterbox { position: absolute; left: 1062px; top: 650px; width: 156px; height: 340px; }
 #mailLetters { position: absolute; left: 34px; top: 92px; width: 90px; height: 40px; opacity: 0; transition: opacity 0.6s; }
-#mailLetters svg { position: absolute; }
-#mailLetters svg:first-child { left: 6px; top: 2px; transform: rotate(-9deg); }
-#mailLetters svg:last-child { left: 36px; top: 4px; transform: rotate(7deg); }
-#art svg .en { opacity: var(--night); }
+#mailLetters .env { position: absolute; }
+#mailLetters .env:first-child { left: 4px; top: 10px; transform: rotate(-9deg); }
+#mailLetters .env:last-child { left: 38px; top: 12px; transform: rotate(7deg); }
 
-/* ---------- Yeti (one painting; states are shown by transforms until poses are painted) ---------- */
+/* ---------- flip-book strips (scene.js steps the reel one frame at a time) ---------- */
+#art .strip { position: absolute; left: 0; top: 0; overflow: hidden; }
+#art .strip .reel { position: absolute; left: 0; top: 0; }
+#art .reel img, #art .yItem .pn, #art .cItem .pn, #art .env .pn { position: absolute; left: 0; top: 0; }
+#art .ps { display: block; }
+
+/* ---------- Yeti: one painting or strip shown at a time (scene.js swaps them) ---------- */
 #yeti { position: absolute; }
 #yPose, #yBreath { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-#yPose { transform-origin: 55% 100%; transition: transform 1.6s cubic-bezier(.45, .05, .3, 1); }
 #yBreath { transform-origin: 50% 100%; animation: breathe 4.4s ease-in-out infinite; will-change: transform; }
-#yeti .yPoseImg { position: absolute; left: 0; top: 0; opacity: 0; }
-#yeti .yPoseImg.on { opacity: 1; }
 @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 45% { transform: scale(1.004, 1.013); } }
 #yeti.y-asleep #yBreath { animation-duration: 6.4s; }
-#yeti.y-asleep #yPose { transform: translateY(5px) scale(1.004, 0.986); transition-duration: 3.2s; }
-#yeti.y-resting #yPose { transform: none; }
-#yeti.y-alert #yPose { transform: translateY(-7px) skewX(-1.6deg) scale(1, 1.012); transition-duration: 0.45s; transition-timing-function: cubic-bezier(.2, .8, .3, 1.15); }
-#yeti.y-watching #yPose { transform: translateY(-2px) skewX(-0.6deg); transition-duration: 1.8s; }
-#yeti.y-farewell #yPose { animation: farewell 2.6s ease-in-out forwards; }
-@keyframes farewell {
-  0% { transform: translateY(-2px) skewX(-0.6deg); }
-  25% { transform: translateY(-8px) skewX(-1.8deg) scale(1, 1.014); }
-  100% { transform: translateY(-1px) skewX(-0.3deg); }
-}
+#yeti.y-up #yBreath { animation: none; }
+#yWalk { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#yFlip, #yScale { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#yScale { transform-origin: 0 0; }
+#yeti .yItem { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden; }
+#yeti .yItem.on { opacity: 1; visibility: visible; }
+#yeti .yItem.on.out { opacity: 0; }
+/* with reduced motion nothing walks or steps, but he still comes and goes softly */
+body.reduced #yeti .yItem, body.reduced #farYeti { transition: opacity 1.2s ease !important; }
 
-/* ---------- the cardinal (one painting; he tilts and bobs in flight, see scene.js) ---------- */
+/* Yeti far off on the lawn, under the porch and the mist */
+#farYeti { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 1.2s ease; }
+#farYeti.on { opacity: 1; }
+#fWalk, #fFlip { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#fScale { position: absolute; transform-origin: 0 0; }
+#farYeti .fItem { position: absolute; left: 0; top: 0; visibility: hidden; }
+#farYeti .fItem.on { visibility: visible; }
+
+/* ---------- the cardinal (paintings and strips, swapped by scene.js) ---------- */
 #cardinal { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; visibility: hidden; transform: translate(2100px, 200px); will-change: transform; }
 #cardinal .cHit { position: absolute; left: -70px; top: -170px; width: 220px; height: 200px; }
 #cBird { position: absolute; left: 0; top: 0; }
-#cBird .cImg { position: absolute; }
-#cCarry { position: absolute; opacity: 0; transform: rotate(-12deg); }
-#cBird.perched { animation: perch 5.5s ease-in-out infinite; }
-#cBird.landing { animation: settle 0.7s ease-out; }
-@keyframes perch { 0%, 70%, 100% { transform: rotate(0); } 76% { transform: rotate(-4deg) translateY(-1px); } 84% { transform: rotate(2deg); } }
-@keyframes settle { 0% { transform: translateY(-6px) rotate(-6deg); } 60% { transform: translateY(1px) rotate(1deg); } 100% { transform: none; } }
-#railEnvelope { position: absolute; opacity: 0; transform: rotate(-6deg); transition: opacity 0.5s; }
+#cBird .cItem { position: absolute; visibility: hidden; }
+#cBird .cItem.on { visibility: visible; }
+#cBird.perched { animation: perch 7s ease-in-out infinite; }
+@keyframes perch { 0%, 70%, 100% { transform: rotate(0); } 76% { transform: rotate(-2.5deg); } 84% { transform: rotate(1.2deg); } }
+#railEnvelope { position: absolute; opacity: 0; transform: rotate(-4deg); transition: opacity 0.5s; }
+#art .env { position: relative; display: block; }
+#art .env img { display: block; }
 
 /* the dawn and dusk wash, and grey weather (colour and opacity set by scene.js) */
 #wash { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0; background: #c8643a; }

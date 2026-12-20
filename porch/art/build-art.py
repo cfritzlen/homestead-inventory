@@ -1,7 +1,7 @@
 """
 build-art.py - turns the owner's paintings into web-ready art for the porch scene.
 
-Run from anywhere:  python porch/art/build-art.py
+Run from anywhere:  python porch/art/build-art.py   [output names to rebuild only those]
 Reads   millerton-porch/porch-art/*.png   (the source paintings, never changed)
 Writes  porch/art/<name>-day.webp and <name>-night.webp
 
@@ -36,11 +36,10 @@ PORCHES = ['porch-snow']                 # porch-day (no snow) will plug in here
 BELL_BOX = (1680, 45, 1812, 345)         # x0, y0, x1, y1 in stage pixels; scene.js uses the same box
 # cut-outs: source name -> (output name, target width or None, target height or None)
 CUTOUTS = {
-    'yeti-resting': ('yeti-resting', 840, None),
     'blanket': ('blanket', 980, None),
-    'cardinal-perched': ('cardinal-perched', None, 190),
     'coop': ('coop', 160, None),
     'shore': ('shore', 210, None),
+    'envelope': ('envelope', 54, None),
 }
 
 
@@ -136,6 +135,183 @@ def crop_resize(rgba, w=None, h=None):
     return small, (int(x0), int(y0), int(cw), int(ch))
 
 
+def resize_pm(rgba, size):
+    """Premultiplied resize (no dark halos at the edges). size = (w, h)."""
+    pm = rgba.copy()
+    pm[..., :3] *= pm[..., 3:4] / 255.0
+    interp = cv2.INTER_AREA if size[0] < rgba.shape[1] else cv2.INTER_CUBIC
+    small = np.clip(cv2.resize(pm, size, interpolation=interp), 0, 255)
+    al = np.maximum(small[..., 3:4], 1e-3)
+    small[..., :3] = np.where(small[..., 3:4] > 0, np.minimum(small[..., :3] * 255.0 / al, 255), 0)
+    return small
+
+
+def shift(rgba, dx, dy):
+    """Move the picture inside its own box by whole pixels (what falls out is lost)."""
+    if not dx and not dy:
+        return rgba
+    out = np.zeros_like(rgba)
+    h, w = rgba.shape[:2]
+    sx0, sx1 = max(0, -dx), min(w, w - dx)
+    sy0, sy1 = max(0, -dy), min(h, h - dy)
+    out[sy0 + dy:sy1 + dy, sx0 + dx:sx1 + dx] = rgba[sy0:sy1, sx0:sx1]
+    return out
+
+
+def box_resize(rgba, box, size):
+    """Crop a fixed box (x0, y0, x1, y1; may be fractional) and resize it to size."""
+    x0, y0, x1, y1 = box
+    ix0, iy0, ix1, iy1 = int(np.floor(x0)), int(np.floor(y0)), int(np.ceil(x1)), int(np.ceil(y1))
+    c = rgba[iy0:iy1, ix0:ix1]
+    # sub-pixel part of the box: scale the integer crop so the box lands on the output
+    sx, sy = size[0] / (x1 - x0), size[1] / (y1 - y0)
+    big = resize_pm(c, (max(1, round(c.shape[1] * sx)), max(1, round(c.shape[0] * sy))))
+    ox, oy = round((x0 - ix0) * sx), round((y0 - iy0) * sy)
+    out = np.zeros((size[1], size[0], 4), np.float32)
+    part = big[oy:oy + size[1], ox:ox + size[0]]
+    out[:part.shape[0], :part.shape[1]] = part
+    return out
+
+
+# ---------- Yeti's poses and the flip-book strips ----------
+# Every entry of STRIPS is mirrored in porch/js/art.js (STRIPS there): the frame count n,
+# the stored frame box fw x fh (stage pixels before the display scale) and where the box
+# sits. main() checks art.js against this table.
+#
+# Lying Yeti: all lying paintings (1536x1024) share yeti-resting's framing, so they are
+# cut from the same box and shown in the same 840x553 box (#yeti). The lying strips are
+# the same framing at half size (768x512 a frame).
+LIE_BOX = (10, 10, 1521, 1005)
+LIE_SIZE = (840, 553)
+LYING = {   # source -> (output, shift dx, dy in source pixels)
+    'yeti-resting': ('yeti-resting', 0, 0),
+    'yeti-blink': ('yeti-blink', 0, 0),
+    'yeti-alert': ('yeti-alert', 0, 0),
+    'yeti-watching': ('yeti-watching', 0, 0),
+    'yeti-asleep': ('yeti-asleep', 0, 0),
+    'yeti-asleep-side': ('yeti-asleep-side', 0, 40),   # painted a little high: settle him on the blanket
+}
+# painted already lit by the lantern: one image, no generated night tint, used only at night
+SOLO = {'yeti-asleep-night': ('yeti-asleep-lit', LIE_BOX, LIE_SIZE)}
+
+# Standing and sitting Yeti (680x500 frames, ground line y 454). Shown at 1.55x so he is
+# the same dog as the lying one: frame 0 of the get-up strip (lying) laid over
+# yeti-resting matches at scale 1.55, frame top-left (-116, -193) in the #yeti box
+# (found by alpha overlap, IoU 0.99). Kept at the painted size (no upscaling in the file).
+STAND = {'s': 1.55, 'x': -116, 'y': -193, 'ground': 454}
+# Far-off Yeti on the lawn (136x100 frames)
+FAR = {'s': 0.42}       # shown at this scale by art.js (kept at the painted size)
+# The cardinal. Stills (1254x1254, facing left) are shown whole at scale 0.15485 (the old
+# 190 px tall perched cut); his feet are at (417.4, 974.2) in the painting. Strips are
+# aligned to the perched painting: land frame 3 matches it at 2.36x (perched px per strip
+# px), the hop strip at 1.72x, the fly strips at 2.85x (head size).
+BIRD_S = 0.15485
+BIRD_FOOT = (417.4, 974.2)
+
+# name -> dict(src, n, fw (source frame width), size (stored frame w, h) or None = as
+# painted, shifts [(dx, dy) per frame, source px], kind)
+STRIPS = {
+    'yeti-ears-strip': dict(n=3, fw=768, lie=True),
+    'yeti-headturn-strip': dict(n=4, fw=768, lie=True),
+    'yeti-tail-strip': dict(n=4, fw=768, lie=True),
+    'yeti-getup-strip': dict(n=6, fw=680),
+    'yeti-walk-strip': dict(n=8, fw=680, quality=74),
+    'yeti-sit-strip': dict(n=4, fw=680),
+    'yeti-stretch-strip': dict(n=4, fw=800),
+    # frames 4 and 5 are painted 36 px low; lift them onto the same ground line
+    'yeti-shake-strip': dict(n=5, fw=680, shifts=[(0, 0), (0, 0), (0, 0), (0, -36), (0, -36)]),
+    'yeti-far-walk-strip': dict(n=4, fw=136, quality=90),
+    'cardinal-fly-strip': dict(n=6, fw=660, size=(291, 212)),
+    'cardinal-fly-letter-strip': dict(n=6, fw=660, size=(291, 212)),
+    # feet kept over the perch while he drops onto it (frame 3 = cardinal-perched)
+    'cardinal-land-strip': dict(n=4, fw=720, size=(263, 278), shifts=[(85, 0), (74, 0), (-6, 0), (0, 0)]),
+    'cardinal-land-letter-strip': dict(src='cardinal-land-strip', n=4, fw=720, size=(263, 278),
+                                       shifts=[(85, 0), (74, 0), (-6, 0), (0, 0)], letter=True),
+    # a hop in place: frames 2 and 3 moved back over the feet of frame 1
+    'cardinal-hop-strip': dict(n=3, fw=820, size=(218, 224), shifts=[(0, 0), (60, 10), (120, 20)]),
+}
+# beak tip in each land frame (source px, before the shifts), for the letter he carries
+LAND_BEAK = [(175, 238), (153, 253), (193, 280), (155, 278)]
+
+# Single paintings shown at the standing scale / the cardinal's scale (kept whole-canvas)
+STAND_STILLS = ['yeti-sitting', 'yeti-sitting-lookback', 'yeti-snow', 'yeti-standing-rail']
+FAR_STILLS = ['yeti-far-sit']
+BIRD_STILLS = {'cardinal-perched': 0, 'cardinal-perched-tilt': 0, 'cardinal-asleep': 0,
+               'cardinal-perched-letter': -52}     # dx: the letter painting stands 52 px right
+
+
+def letter_from_painting():
+    """The envelope he holds in cardinal-perched-letter, and its offset from the beak tip."""
+    a = load('cardinal-perched-letter')
+    x0, y0, x1, y1 = 5, 335, 248, 660
+    env = a[y0:y1, x0:x1].copy()
+    ys, xs = np.mgrid[y0:y1, x0:x1]
+    r, g = env[..., 0], env[..., 1]
+    keep = (xs < 215) | ((r - g) < 90)          # beyond x 215 the body begins: keep paper only
+    keep &= ~((ys < 348) & (xs > 165))           # not the beak itself
+    env[~keep] = 0
+    return env, (x0 - 172, y0 - 325)            # beak tip of that painting is at (172, 325)
+
+
+def build_strip(name, spec):
+    src = spec.get('src', name)
+    a = load(src)
+    n, fw = spec['n'], spec['fw']
+    fh = a.shape[0]
+    shifts = spec.get('shifts') or [(0, 0)] * n
+    env = None
+    if spec.get('letter'):
+        env, eoff = letter_from_painting()
+        k = 1 / 2.36                              # perched px -> land-strip px
+        env_s = resize_pm(env, (round(env.shape[1] * k), round(env.shape[0] * k)))
+    frames = []
+    for i in range(n):
+        f = a[:, i * fw:(i + 1) * fw].copy()
+        if env is not None:
+            bx, by = LAND_BEAK[i]
+            ex, ey = round(bx + eoff[0] * k), round(by + eoff[1] * k)
+            canvas = np.zeros_like(f)
+            h, w = env_s.shape[:2]
+            canvas[ey:ey + h, ex:ex + w] = env_s[:max(0, min(h, fh - ey)), :max(0, min(w, fw - ex))]
+            # envelope over the bird ("over" compositing, straight alpha)
+            ea = canvas[..., 3:4] / 255.0
+            fa = f[..., 3:4] / 255.0
+            oa = ea + fa * (1 - ea)
+            f[..., :3] = np.where(oa > 0, (canvas[..., :3] * ea + f[..., :3] * fa * (1 - ea)) / np.maximum(oa, 1e-4), 0)
+            f[..., 3:4] = oa * 255
+        f = shift(f, *shifts[i])
+        if spec.get('lie'):
+            box = tuple(v / 2.0 for v in LIE_BOX)
+            f = box_resize(f, box, LIE_SIZE)
+        elif spec.get('size'):
+            f = resize_pm(f, spec['size'])
+        frames.append(f)
+    return np.concatenate(frames, axis=1)
+
+
+def check_art_js():
+    """art.js mirrors STRIPS: warn when frame counts or boxes differ."""
+    path = os.path.join(ROOT, 'porch', 'js', 'art.js')
+    try:
+        text = open(path, encoding='utf-8').read()
+    except OSError:
+        return
+    import re
+    for name, spec in STRIPS.items():
+        if spec.get('lie'):
+            fw, fh = LIE_SIZE
+        elif spec.get('size'):
+            fw, fh = spec['size']
+        else:
+            fw, fh = spec['fw'], 500 if 'far' not in name else 100
+        key = name.replace('-strip', '')
+        m = re.search(r"'" + re.escape(key) + r"':\s*\{\s*n:\s*(\d+),\s*fw:\s*(\d+),\s*fh:\s*(\d+)", text)
+        if not m:
+            print('  art.js: STRIPS has no entry for', key)
+        elif (int(m.group(1)), int(m.group(2)), int(m.group(3))) != (spec['n'], fw, fh):
+            print('  art.js: STRIPS[%s] is %s, build says n %d, %dx%d' % (key, m.groups(), spec['n'], fw, fh))
+
+
 def night_for(src_name, day_arr, fn=None):
     """A painted night version wins over the generated one."""
     painted = os.path.join(SRC, src_name.replace('-day', '') + '-night.png')
@@ -148,7 +324,11 @@ def night_for(src_name, day_arr, fn=None):
 def main():
     os.makedirs(OUT, exist_ok=True)
     written = []
-    for v in VIEWS:
+    only = set(sys.argv[1:])                  # optional: build only these output names
+    def wanted(n):
+        return not only or n in only
+
+    for v in VIEWS if not only else []:
         name = 'view-' + v
         if not os.path.exists(os.path.join(SRC, name + '-day.png')):
             continue
@@ -157,7 +337,7 @@ def main():
         written.append(save(night_for(name + '-day', day, key_sky), name + '-night', quality=78))
         print('view', v)
     x0, y0, x1, y1 = BELL_BOX
-    for p in PORCHES:
+    for p in PORCHES if not only else []:
         if not os.path.exists(os.path.join(SRC, p + '-day.png')):
             continue
         for tod in ('day', 'night'):
@@ -173,7 +353,7 @@ def main():
             written.append(save(bell, 'bell-' + tod))
         print('porch', p)
     for src, (out, w, h) in CUTOUTS.items():
-        if not os.path.exists(os.path.join(SRC, src + '.png')):
+        if not wanted(out) or not os.path.exists(os.path.join(SRC, src + '.png')):
             continue
         day, box = crop_resize(load(src), w, h)
         written.append(save(day, out + '-day'))
@@ -181,6 +361,38 @@ def main():
         night = crop_resize(load(src + '-night'), w, h)[0] if os.path.exists(painted) else make_night(day)
         written.append(save(night, out + '-night'))
         print('cut-out', src, 'source box', box, '->', day.shape[1], 'x', day.shape[0])
+
+    def pair_out(arr, out, q=QUALITY, qn=74):
+        written.append(save(arr, out + '-day', quality=q))
+        written.append(save(make_night(arr), out + '-night', quality=qn))
+
+    for src, (out, dx, dy) in LYING.items():
+        if wanted(out) and os.path.exists(os.path.join(SRC, src + '.png')):
+            pair_out(box_resize(shift(load(src), dx, dy), LIE_BOX, LIE_SIZE), out)
+            print('lying', out)
+    for src, (out, box, size) in SOLO.items():
+        if wanted(out) and os.path.exists(os.path.join(SRC, src + '.png')):
+            written.append(save(box_resize(load(src), box, size), out))
+            print('solo', out)
+    for name, spec in STRIPS.items():
+        src = spec.get('src', name)
+        if not wanted(name.replace('-strip', '')) or not os.path.exists(os.path.join(SRC, src + '.png')):
+            continue
+        arr = build_strip(name, spec)
+        out = name.replace('-strip', '')
+        q = spec.get('quality', 78)
+        pair_out(arr, out, q, q - 6)
+        print('strip', out, spec['n'], 'frames ->', arr.shape[1], 'x', arr.shape[0])
+    for src in STAND_STILLS + FAR_STILLS:
+        if wanted(src) and os.path.exists(os.path.join(SRC, src + '.png')):
+            pair_out(load(src), src, 80, 74)
+            print('still', src)
+    side = round(1254 * BIRD_S)
+    for src, dx in BIRD_STILLS.items():
+        if wanted(src) and os.path.exists(os.path.join(SRC, src + '.png')):
+            pair_out(resize_pm(shift(load(src), dx, 0), (side, side)), src, 86, 80)
+            print('bird', src, side)
+    check_art_js()
     total = sum(os.path.getsize(f) for f in written)
     print('%d files, %.2f MB' % (len(written), total / 1048576.0))
 
