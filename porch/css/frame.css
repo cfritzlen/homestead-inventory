@@ -1,7 +1,7 @@
 /*
   frame.css — FRAME. Everything inside the 1920x1080 stage: the painted layers and their
   day/night cross-fade, Yeti's breathing and states, the cardinal, the bell, the lantern
-  glow, the clouds, the clock and weather line, the note
+  glow, the flip-book strips, the clouds, the clock and weather line, the note
   bar, the Pollyanna Press ticket, and the panels (voice note, postcard, written note,
   bell, earlier letters, the paper).
   All sizes are in stage pixels (1920x1080); the stage is scaled to fit by frame-ui.js.
@@ -30,7 +30,7 @@
 #art .piece { position: absolute; transform-origin: 50% 100%; }
 #art img { display: block; -webkit-user-drag: none; }
 #art .full img { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
-#art .piece .pn, #art .cImg .pn, #art .yPoseImg .pn, #bell .pn { position: absolute; left: 0; top: 0; }
+#art .piece .pn, #bell .pn { position: absolute; left: 0; top: 0; }
 /* day and night: the night painting lies on top and follows --night (set by scene.js) */
 #art .pn { opacity: var(--night); }
 #art[data-tod="day"] .pn { display: none; }
@@ -41,6 +41,19 @@
 #art .view { opacity: 0; transition: opacity 2.5s ease; }
 #art .view.on { opacity: 1; }
 #art .view.instant { transition: none; }
+
+/* the season's branch, between the view and the porch: a very slow sway */
+#branches .branch { position: absolute; opacity: 0; transition: opacity 2.5s ease; }
+#branches .branch.on { opacity: 1; }
+#branches .branch.instant { transition: none; }
+#branches .sway { position: absolute; left: 0; top: 0; width: 100%; height: 100%; animation: sway 13s ease-in-out infinite alternate; }
+#branches img { position: absolute; left: 0; top: 0; }
+@keyframes sway { from { transform: rotate(-0.6deg); } to { transform: rotate(0.5deg); } }
+
+/* the snowy and the dry porch: scene.js lifts the new one on top and fades it in */
+#porchArt .porchL { opacity: 0; transition: opacity 2.5s ease; }
+#porchArt .porchL.on { opacity: 1; }
+#porchArt .porchL.instant { transition: none; }
 
 /* mist over the pond, under the porch */
 #mist { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0; overflow: hidden; transition: opacity 3s; }
@@ -53,7 +66,8 @@
 #mist .m3 { animation-duration: 110s; animation-delay: -60s; }
 @keyframes mistdrift { from { transform: translateX(-160px); } to { transform: translateX(160px); } }
 
-/* the lantern: warm light in the glass, and its glow on the porch */
+/* the lantern: warm light in the glass (only while the day painting shows: the night
+   porches are painted lit), and a subtle flickering glow on the porch */
 #lanternLit {
   position: absolute; left: 126px; top: 216px; width: 140px; height: 160px; opacity: 0; transition: opacity 3s;
   background: radial-gradient(closest-side, rgba(255, 226, 150, 0.95) 0%, rgba(250, 190, 90, 0.75) 45%, rgba(246, 166, 64, 0) 100%);
@@ -61,12 +75,12 @@
 #lampGlowG { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0; transition: opacity 3s; }
 #lampGlowG .lampFlicker {
   position: absolute; left: -104px; top: -14px; width: 600px; height: 600px; border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(255, 207, 115, 0.55) 0%, rgba(246, 166, 64, 0.2) 35%, rgba(246, 166, 64, 0) 100%);
+  background: radial-gradient(closest-side, rgba(255, 207, 115, 0.2) 0%, rgba(246, 166, 64, 0.08) 35%, rgba(246, 166, 64, 0) 100%);
   animation: flicker 3.1s ease-in-out infinite alternate;
 }
 #lampGlowG .lampSpill {
   position: absolute; left: -200px; top: 260px; width: 1200px; height: 840px; border-radius: 50%;
-  background: radial-gradient(closest-side, rgba(255, 207, 115, 0.2) 0%, rgba(246, 166, 64, 0.08) 45%, rgba(246, 166, 64, 0) 100%);
+  background: radial-gradient(closest-side, rgba(255, 207, 115, 0.12) 0%, rgba(246, 166, 64, 0.05) 45%, rgba(246, 166, 64, 0) 100%);
 }
 @keyframes flicker { 0% { opacity: 0.86; } 40% { opacity: 1; } 70% { opacity: 0.9; } 100% { opacity: 0.97; } }
 
@@ -74,6 +88,11 @@
 #bell { position: absolute; }
 #bell .bellSwing { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
 #bell .bellSwing.ring { animation: ring 0.9s ease-out; }
+/* the snowy bell or the dry one, with the porch (#art.dry set by scene.js) */
+#bell .bellL { position: absolute; left: 0; top: 0; }
+#bell .bDry { opacity: 0; transition: opacity 2.5s ease; }
+#art.dry #bell .bDry { opacity: 1; }
+#art.dry #bell .bSnow { opacity: 0; transition: opacity 0.5s ease 2.5s; }
 @keyframes ring { 0% { transform: rotate(0); } 20% { transform: rotate(7deg); } 45% { transform: rotate(-5deg); } 70% { transform: rotate(3deg); } 100% { transform: rotate(0); } }
 #bell .bellTag {
   position: absolute; left: 4px; top: 296px; padding: 6px 14px 7px; background: #f3ead4; border: 1.5px solid #b9a274; border-radius: 6px;
@@ -86,61 +105,70 @@
 /* the letterbox on the post (part of the porch painting): a tap target, and letters peek out */
 #letterbox { position: absolute; left: 1062px; top: 650px; width: 156px; height: 340px; }
 #mailLetters { position: absolute; left: 34px; top: 92px; width: 90px; height: 40px; opacity: 0; transition: opacity 0.6s; }
-#mailLetters svg { position: absolute; }
-#mailLetters svg:first-child { left: 6px; top: 2px; transform: rotate(-9deg); }
-#mailLetters svg:last-child { left: 36px; top: 4px; transform: rotate(7deg); }
-#art svg .en { opacity: var(--night); }
+#mailLetters .env { position: absolute; }
+#mailLetters .env:first-child { left: 4px; top: 10px; transform: rotate(-9deg); }
+#mailLetters .env:last-child { left: 38px; top: 12px; transform: rotate(7deg); }
 
-/* ---------- Yeti (one painting; states are shown by transforms until poses are painted) ---------- */
+/* ---------- flip-book strips (scene.js steps the reel one frame at a time) ---------- */
+#art .strip { position: absolute; left: 0; top: 0; overflow: hidden; }
+#art .strip .reel { position: absolute; left: 0; top: 0; }
+#art .reel img, #art .yItem .pn, #art .cItem .pn, #art .env .pn { position: absolute; left: 0; top: 0; }
+#art .ps { display: block; }
+
+/* ---------- Yeti: one painting or strip shown at a time (scene.js swaps them) ---------- */
 #yeti { position: absolute; }
 #yPose, #yBreath { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
-#yPose { transform-origin: 55% 100%; transition: transform 1.6s cubic-bezier(.45, .05, .3, 1); }
 #yBreath { transform-origin: 50% 100%; animation: breathe 4.4s ease-in-out infinite; will-change: transform; }
-#yeti .yPoseImg { position: absolute; left: 0; top: 0; opacity: 0; }
-#yeti .yPoseImg.on { opacity: 1; }
 @keyframes breathe { 0%, 100% { transform: scale(1, 1); } 45% { transform: scale(1.004, 1.013); } }
 #yeti.y-asleep #yBreath { animation-duration: 6.4s; }
-#yeti.y-asleep #yPose { transform: translateY(5px) scale(1.004, 0.986); transition-duration: 3.2s; }
-#yeti.y-resting #yPose { transform: none; }
-#yeti.y-alert #yPose { transform: translateY(-7px) skewX(-1.6deg) scale(1, 1.012); transition-duration: 0.45s; transition-timing-function: cubic-bezier(.2, .8, .3, 1.15); }
-#yeti.y-watching #yPose { transform: translateY(-2px) skewX(-0.6deg); transition-duration: 1.8s; }
-#yeti.y-farewell #yPose { animation: farewell 2.6s ease-in-out forwards; }
-@keyframes farewell {
-  0% { transform: translateY(-2px) skewX(-0.6deg); }
-  25% { transform: translateY(-8px) skewX(-1.8deg) scale(1, 1.014); }
-  100% { transform: translateY(-1px) skewX(-0.3deg); }
-}
+#yeti.y-up #yBreath { animation: none; }
+#yWalk { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#yFlip, #yScale { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#yScale { transform-origin: 0 0; }
+#yeti .yItem { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden; }
+#yeti .yItem.on { opacity: 1; visibility: visible; }
+#yeti .yItem.on.out { opacity: 0; }
+/* with reduced motion nothing walks or steps, but he still comes and goes softly */
+body.reduced #yeti .yItem, body.reduced #farYeti { transition: opacity 1.2s ease !important; }
 
-/* ---------- the cardinal (one painting; he tilts and bobs in flight, see scene.js) ---------- */
+/* Yeti far off on the lawn, under the porch and the mist */
+#farYeti { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 1.2s ease; }
+#farYeti.on { opacity: 1; }
+#fWalk, #fFlip { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#fScale { position: absolute; transform-origin: 0 0; }
+#farYeti .fItem { position: absolute; left: 0; top: 0; visibility: hidden; }
+#farYeti .fItem.on { visibility: visible; }
+
+/* ---------- the cardinal (paintings and strips, swapped by scene.js) ---------- */
 #cardinal { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; visibility: hidden; transform: translate(2100px, 200px); will-change: transform; }
 #cardinal .cHit { position: absolute; left: -70px; top: -170px; width: 220px; height: 200px; }
 #cBird { position: absolute; left: 0; top: 0; }
-#cBird .cImg { position: absolute; }
-#cCarry { position: absolute; opacity: 0; transform: rotate(-12deg); }
-#cBird.perched { animation: perch 5.5s ease-in-out infinite; }
-#cBird.landing { animation: settle 0.7s ease-out; }
-@keyframes perch { 0%, 70%, 100% { transform: rotate(0); } 76% { transform: rotate(-4deg) translateY(-1px); } 84% { transform: rotate(2deg); } }
-@keyframes settle { 0% { transform: translateY(-6px) rotate(-6deg); } 60% { transform: translateY(1px) rotate(1deg); } 100% { transform: none; } }
-#railEnvelope { position: absolute; opacity: 0; transform: rotate(-6deg); transition: opacity 0.5s; }
+#cBird .cItem { position: absolute; visibility: hidden; }
+#cBird .cItem.on { visibility: visible; }
+#cBird.perched { animation: perch 7s ease-in-out infinite; }
+@keyframes perch { 0%, 70%, 100% { transform: rotate(0); } 76% { transform: rotate(-2.5deg); } 84% { transform: rotate(1.2deg); } }
+#railEnvelope { position: absolute; opacity: 0; transform: rotate(-4deg); transition: opacity 0.5s; }
+#art .env { position: relative; display: block; }
+#art .env img { display: block; }
 
 /* the dawn and dusk wash, and grey weather (colour and opacity set by scene.js) */
 #wash { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0; background: #c8643a; }
 
-/* ---------- clouds by weather ---------- */
-#scene .cloud { opacity: 0; transition: opacity 4s ease; }
-.night #scene .cloud { opacity: 0 !important; } /* soft puffs read as grey blobs against a night sky; the overcast deck still shows */
-.w-clear #scene .cl-a { opacity: 0.45; }
-.w-partly #scene .cl-a, .w-partly #scene .cl-b, .w-partly #scene .cl-c, .w-partly #scene .cl-e, .w-partly #scene .cl-g { opacity: 0.8; }
-.w-overcast #scene .cloud, .w-rain #scene .cloud, .w-storm #scene .cloud, .w-snow #scene .cloud, .w-mist #scene .cloud { opacity: 0.9; }
-#scene .drift { animation: drift 240s linear infinite; }
-#scene .d0 { animation-duration: 260s; animation-delay: -40s; }
-#scene .d1 { animation-duration: 320s; animation-delay: -200s; }
-#scene .d2 { animation-duration: 220s; animation-delay: -120s; }
-#scene .d3 { animation-duration: 380s; animation-delay: -300s; }
-#scene .d4 { animation-duration: 280s; animation-delay: -10s; }
-#scene .d5 { animation-duration: 340s; animation-delay: -250s; }
-#scene .d6 { animation-duration: 300s; animation-delay: -150s; }
-@keyframes drift { from { transform: translateX(-420px); } to { transform: translateX(2340px); } }
+/* ---------- painted clouds by weather (art.js clouds(); the night look follows --night) ----------
+   Fair clouds: a couple for clear, a few for partly cloudy. Cover clouds: overcast, mist,
+   rain, storm, snow, by day and by night (at night they are the dark night look, and the
+   sky has no stars under them). */
+#cloudsArt { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; }
+#cloudsArt .cl { position: absolute; left: 0; opacity: 0; transition: opacity 4s ease; }
+#cloudsArt .drift { position: absolute; left: 0; top: 0; animation: cdrift 800s linear infinite; }
+#cloudsArt .csc { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+#cloudsArt img { position: absolute; left: 0; top: 0; }
+@keyframes cdrift { from { transform: translateX(-800px); } to { transform: translateX(1960px); } }
+.w-clear #cloudsArt .cf1, .w-clear #cloudsArt .cf2 { opacity: 0.6; }
+.w-partly #cloudsArt .cf { opacity: 0.9; }
+.night.w-clear #cloudsArt .cf { opacity: 0; } /* a clear night is all stars */
+.w-overcast #cloudsArt .cg, .w-rain #cloudsArt .cg, .w-storm #cloudsArt .cg, .w-snow #cloudsArt .cg { opacity: 0.95; }
+.w-mist #cloudsArt .cg { opacity: 0.7; }
 
 #scene .twinkle { animation: twinkle 3.8s ease-in-out infinite alternate; }
 #scene .tw1 { animation-duration: 5.1s; animation-delay: -2s; }
