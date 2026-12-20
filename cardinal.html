@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- AUTH_GATE -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/auth.js"></script>
+<script>Auth.requireAuth();</script>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Send a Cardinal</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐦</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  /* Porchlight, the family side: record a voice note, add photos, and send the
+     cardinal to Mama K's porch (porch.html). Ivory paper, evergreen, cardinal red;
+     big buttons a child can use alone. */
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { font-family: 'Fredoka', sans-serif; background: #F6EEDC; color: #1F3B2C; min-height: 100vh; padding: calc(12px + env(safe-area-inset-top)) 16px calc(32px + env(safe-area-inset-bottom)); }
+  main { max-width: 520px; margin: 0 auto; }
+  .back { display: inline-block; padding: 8px 14px; border-radius: 12px; border: 1.5px solid #CDBF9C; background: #FFFaf0; color: #1F3B2C; font-size: 15px; font-weight: 600; text-decoration: none; }
+  header { text-align: center; padding: 6px 0 14px; }
+  header svg { width: 150px; height: 110px; display: block; margin: 0 auto; }
+  h1 { font-family: 'Cormorant Garamond', serif; font-size: 44px; line-height: 1; font-weight: 700; color: #1F4A33; }
+  .to { font-size: 15px; letter-spacing: .22em; text-transform: uppercase; color: #9A7B2F; margin-top: 6px; }
+  h2 { font-size: 17px; font-weight: 600; color: #1F4A33; margin: 20px 0 8px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chip { padding: 12px 18px; border-radius: 999px; border: 2px solid #CDBF9C; background: #FFFaf0; color: #1F3B2C; font: 600 18px 'Fredoka', sans-serif; cursor: pointer; }
+  .chip.on { background: #1F4A33; border-color: #1F4A33; color: #F6EEDC; }
+  .big { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 72px; padding: 14px 18px; border: none; border-radius: 22px; font: 700 22px 'Fredoka', sans-serif; cursor: pointer; }
+  .big:active { transform: scale(.98); }
+  .big:disabled { opacity: .4; }
+  .green { background: #1F4A33; color: #F6EEDC; }
+  .red { background: #B3261E; color: #FFF6E8; }
+  .paper { background: #FFFaf0; color: #1F3B2C; border: 2px solid #CDBF9C; }
+  .rec { background: #B3261E; color: #fff; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .75; } }
+  .row { display: flex; gap: 10px; margin-top: 10px; }
+  .row .big { min-height: 60px; font-size: 18px; }
+  .hint { font-size: 14px; color: #6B6A55; margin-top: 8px; min-height: 18px; }
+  .thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
+  .thumb { position: relative; width: 96px; height: 96px; border-radius: 14px; overflow: hidden; border: 2px solid #CDBF9C; background: #EDE3CC; }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .thumb button { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border: none; border-radius: 50%; background: rgba(20,30,24,.75); color: #fff; font-size: 16px; cursor: pointer; }
+  textarea { width: 100%; min-height: 84px; padding: 12px 14px; border-radius: 16px; border: 2px solid #CDBF9C; background: #FFFaf0; color: #1F3B2C; font: 400 18px 'Fredoka', sans-serif; resize: vertical; }
+  .when { display: flex; gap: 8px; margin: 18px 0 10px; }
+  .when .chip { flex: 1; font-size: 16px; padding: 12px 8px; }
+  #files { display: none; }
+  main.sending .chip, main.sending .big, main.sending textarea, main.sending .thumb button { pointer-events: none; opacity: .55; }
+  #sentNote { text-align: center; font-size: 18px; font-weight: 600; color: #1F4A33; min-height: 26px; margin-top: 12px; }
+  .fly { animation: fly 1.6s ease-in forwards; }
+  @keyframes fly { to { transform: translate(120vw, -60vh) rotate(-12deg); opacity: 0; } }
+  .list { margin-top: 6px; }
+  .item { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 8px; border-radius: 16px; background: #FFFaf0; border: 1.5px solid #E2D6B8; }
+  .item.reply { background: #1F4A33; border-color: #1F4A33; color: #F6EEDC; }
+  .item .what { flex: 1; min-width: 0; }
+  .item b { display: block; font-size: 16px; font-weight: 600; }
+  .item span { display: block; font-size: 14px; opacity: .8; }
+  .item button { flex: none; width: 52px; height: 52px; border: none; border-radius: 50%; background: #C9A54B; color: #1F3B2C; font-size: 20px; cursor: pointer; }
+  .foot { text-align: center; margin-top: 22px; }
+  .foot a { color: #6B6A55; font-size: 14px; }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="kids-hub.html">← Kids Hub</a>
+
+  <header>
+    <svg id="bird" viewBox="0 0 150 110" aria-hidden="true">
+      <path d="M34 62c10-22 34-34 58-30 8-9 17-13 22-12-1 7-3 13-7 18 8 6 12 14 12 20-10 2-20 1-28-2-10 14-30 22-52 18 6-3 10-6 12-10-8 1-14 0-17-2z" fill="#B3261E"/>
+      <path d="M47 60c12-10 28-13 44-9-8 12-24 19-44 9z" fill="#8E1B15"/>
+      <path d="M103 36c5-2 10-1 13 3-3 4-8 6-13 5-3-2-3-6 0-8z" fill="#2A1A16"/>
+      <circle cx="107" cy="38" r="2.2" fill="#F6EEDC"/>
+      <path d="M116 40l14 3-13 5z" fill="#E08A2B"/>
+      <path d="M34 62L8 74l22-2-14 12 26-10z" fill="#8E1B15"/>
+      <rect x="112" y="52" width="30" height="21" rx="2" fill="#FFFaf0" stroke="#9A7B2F" stroke-width="1.5"/>
+      <path d="M112 53l15 11 15-11" fill="none" stroke="#9A7B2F" stroke-width="1.5"/>
+      <circle cx="127" cy="65" r="3.5" fill="#B3261E"/>
+    </svg>
+    <h1>Send a cardinal</h1>
+    <div class="to">To Mama K</div>
+  </header>
+
+  <h2>Who is it from?</h2>
+  <div class="chips" id="names"></div>
+
+  <h2>Say something</h2>
+  <button class="big green" id="mic">🎤 Tap to record</button>
+  <div class="row" id="take" style="display:none">
+    <button class="big paper" id="play">▶ Listen</button>
+    <button class="big paper" id="again">↻ Record again</button>
+  </div>
+  <div class="hint" id="micHint"></div>
+
+  <h2>Add photos</h2>
+  <label class="big paper" for="files">📷 Choose photos</label>
+  <input type="file" id="files" accept="image/*" multiple>
+  <div class="thumbs" id="thumbs"></div>
+
+  <h2>Write a little note (if you want)</h2>
+  <textarea id="body" maxlength="400" placeholder="Hi! We made a snowman today…"></textarea>
+
+  <div class="when">
+    <button class="chip on" id="now">Send now</button>
+    <button class="chip" id="morning">Arrive in the morning</button>
+  </div>
+  <button class="big red" id="send" disabled>Send the cardinal</button>
+  <div id="sentNote"></div>
+
+  <h2>The cardinal's trips</h2>
+  <div class="list" id="list"><div class="hint">Looking…</div></div>
+
+  <div class="foot"><a href="porch.html">Grown-ups: open the porch</a></div>
+</main>
+
+<script src="assets/voice.js"></script>
+<script>
+(function () {
+  var BUCKET = 'porch', MAX_PHOTOS = 3, MAX_SIDE = 1600, MAX_SECONDS = 90;
+  var $ = function (id) { return document.getElementById(id); };
+  var hh = null, from = null, take = null, voice = null, voiceSeconds = 0, recTimer = null, recStart = 0;
+  var photos = [], inMorning = false, sending = false, seenReplies = {};
+  var draftId = null;   // one id per message, kept across retries so a retry never makes a second copy
+
+  function store() { return Auth.client.storage.from(BUCKET); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function uuid() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+  }
+  function ready() { $('send').disabled = sending || !hh || !from || !(voice || photos.length || $('body').value.trim()); }
+  function busy(on) { sending = on; document.querySelector('main').classList.toggle('sending', on); ready(); }
+  // "The table or the bucket is not there yet", as opposed to any other failure.
+  function notSetUp(e) { return !!e && (e.code === '42P01' || e.code === 'PGRST205' || /bucket not found|does not exist|could not find the table/i.test(e.message || '')); }
+  function alreadyThere(e) { return !!e && (e.code === '23505' || String(e.statusCode) === '409' || /already exists|duplicate/i.test(e.message || '')); }
+
+  // ---- who it is from: the kids on the Color Chart, a grown-up, or a name typed once ----
+  function savedNames() { try { return JSON.parse(localStorage.getItem('porch-names') || '[]'); } catch (e) { return []; } }
+  async function loadNames() {
+    var names = [];
+    try {
+      var k = await Auth.client.from('color_chart_kids').select('name').order('created_at');
+      (k.data || []).forEach(function (r) { if (r.name && names.indexOf(r.name) < 0) names.push(r.name); });
+    } catch (e) {}
+    savedNames().forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); });
+    if (names.indexOf('Mom') < 0) names.push('Mom');
+    var box = $('names'); box.innerHTML = '';
+    names.forEach(function (n) {
+      var b = document.createElement('button'); b.className = 'chip'; b.textContent = n;
+      b.onclick = function () { pick(n); };
+      box.appendChild(b);
+    });
+    var add = document.createElement('button'); add.className = 'chip'; add.textContent = '＋ Someone else';
+    add.onclick = function () {
+      var input = document.createElement('input');
+      input.className = 'chip'; input.placeholder = 'Name'; input.maxLength = 24; input.style.width = '140px';
+      add.replaceWith(input); input.focus();
+      input.onchange = input.onblur = function () {
+        input.onchange = input.onblur = null;           // both fire on Enter; handle it once
+        var n = input.value.trim();
+        if (n) { var all = savedNames(); if (all.indexOf(n) < 0) all.push(n); try { localStorage.setItem('porch-names', JSON.stringify(all)); } catch (e) {} from = n; }
+        loadNames();
+      };
+    };
+    box.appendChild(add);
+    var last = null; try { last = localStorage.getItem('porch-from'); } catch (e) {}
+    pick(from || (names.indexOf(last) >= 0 ? last : null));
+  }
+  function pick(n) {
+    from = n;
+    try { if (n) localStorage.setItem('porch-from', n); } catch (e) {}
+    Array.prototype.forEach.call($('names').children, function (c) { c.classList.toggle('on', c.textContent === n); });
+    ready();
+  }
+
+  // ---- voice note ----
+  function micIdle() {
+    $('mic').className = 'big green'; $('mic').textContent = voice ? '🎤 Recorded ✓' : '🎤 Tap to record';
+    $('mic').style.display = voice ? 'none' : ''; $('take').style.display = voice ? 'flex' : 'none';
+  }
+  async function stopRecording() {
+    clearInterval(recTimer); recTimer = null;
+    var t = take; take = null;
+    voiceSeconds = Math.max(1, Math.round((Date.now() - recStart) / 1000));
+    $('mic').className = 'big green'; $('mic').textContent = 'Saving…'; $('mic').disabled = true;
+    draftId = null;
+    try { voice = await t.stop(); $('micHint').textContent = voiceSeconds + ' seconds. Listen, or record it again.'; }
+    catch (e) { voice = null; $('micHint').textContent = e.message || 'That did not record. Try again.'; }
+    Voice.closeMic();
+    $('mic').disabled = false; micIdle(); ready();
+  }
+  $('mic').onclick = async function () {
+    if (take) return stopRecording();
+    if (!Voice.canRecord()) { $('micHint').textContent = 'This device cannot record here. Photos and a note still work.'; return; }
+    try { take = await Voice.record(); }
+    catch (e) { $('micHint').textContent = 'The microphone is turned off for this page. Allow it and try again.'; return; }
+    recStart = Date.now();
+    $('mic').className = 'big rec'; $('mic').textContent = '■ Tap to stop  0:00';
+    $('micHint').textContent = 'Recording…';
+    recTimer = setInterval(function () {
+      var s = Math.floor((Date.now() - recStart) / 1000);
+      $('mic').textContent = '■ Tap to stop  ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+      if (s >= MAX_SECONDS) stopRecording();
+    }, 250);
+  };
+  $('play').onclick = function () { if (voice) Voice.playBlob(voice); };
+  $('again').onclick = function () { Voice.stop(); voice = null; draftId = null; $('micHint').textContent = ''; micIdle(); ready(); };
+
+  // ---- photos ----
+  // Shrink a photo to a sensible size (and a plain JPEG) before it goes up. Same as photos.html.
+  async function shrink(file) {
+    var bmp;
+    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch (e) {
+      bmp = await new Promise(function (res, rej) { var im = new Image(); im.onload = function () { res(im); }; im.onerror = function () { rej(new Error('unreadable')); }; im.src = URL.createObjectURL(file); });
+    }
+    var w = bmp.width, h = bmp.height, k = Math.min(1, MAX_SIDE / Math.max(w, h));
+    var c = document.createElement('canvas'); c.width = Math.round(w * k); c.height = Math.round(h * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    return await new Promise(function (res, rej) { c.toBlob(function (b) { b ? res(b) : rej(new Error('unreadable')); }, 'image/jpeg', 0.85); });
+  }
+  function drawThumbs() {
+    var box = $('thumbs'); box.innerHTML = '';
+    photos.forEach(function (p, i) {
+      var d = document.createElement('div'); d.className = 'thumb';
+      var im = document.createElement('img'); im.src = p.url; im.alt = 'Photo ' + (i + 1);
+      var x = document.createElement('button'); x.textContent = '✕'; x.setAttribute('aria-label', 'Remove photo ' + (i + 1));
+      x.onclick = function () { URL.revokeObjectURL(p.url); photos.splice(i, 1); draftId = null; drawThumbs(); ready(); };
+      d.appendChild(im); d.appendChild(x); box.appendChild(d);
+    });
+  }
+  $('files').onchange = async function () {
+    var files = Array.prototype.slice.call(this.files || []); this.value = '';
+    for (var i = 0; i < files.length && photos.length < MAX_PHOTOS; i++) {
+      try { var blob = await shrink(files[i]); photos.push({ blob: blob, url: URL.createObjectURL(blob) }); }
+      catch (e) { $('sentNote').textContent = 'One of those is not a photo this device can read.'; }
+    }
+    if (files.length && photos.length >= MAX_PHOTOS) $('sentNote').textContent = 'The cardinal can carry ' + MAX_PHOTOS + ' photos at a time.';
+    draftId = null; drawThumbs(); ready();
+  };
+
+  $('body').oninput = ready;
+  $('now').onclick = function () { inMorning = false; $('now').classList.add('on'); $('morning').classList.remove('on'); };
+  $('morning').onclick = function () { inMorning = true; $('morning').classList.add('on'); $('now').classList.remove('on'); };
+
+  // ---- sending ----
+  // The next 7:00 in the morning on Mama K's clock (New York time), wherever the sender is.
+  function nextMorning() {
+    var now = new Date(), h = 0, m = 0;
+    try {
+      new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+        .formatToParts(now).forEach(function (p) { if (p.type === 'hour') h = Number(p.value); if (p.type === 'minute') m = Number(p.value); });
+    } catch (e) { h = now.getHours(); m = now.getMinutes(); }
+    var wait = (7 * 60 - (h * 60 + m) + 1440) % 1440 || 1440;
+    var d = new Date(now.getTime() + wait * 60000); d.setSeconds(0, 0);
+    return d.toISOString();
+  }
+  $('send').onclick = async function () {
+    if (sending) return;
+    busy(true);
+    $('sentNote').textContent = 'Getting the cardinal ready…';
+    // A retry after a dropped connection reuses the same id and file names, so
+    // whatever already went up is kept and nothing is sent twice.
+    draftId = draftId || uuid();
+    var id = draftId, folder = hh + '/' + id, paths = [], voicePath = null;
+    try {
+      for (var i = 0; i < photos.length; i++) {
+        var p = folder + '/photo-' + (i + 1) + '.jpg';
+        var r = await store().upload(p, photos[i].blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+        if (r.error && !alreadyThere(r.error)) throw r.error;
+        paths.push(p);
+      }
+      if (voice) {
+        voicePath = folder + '/voice.wav';
+        var v = await store().upload(voicePath, voice, { contentType: 'audio/wav', cacheControl: '31536000' });
+        if (v.error && !alreadyThere(v.error)) throw v.error;
+      }
+      var row = { id: id, household_id: hh, direction: 'to_porch', from_name: from, body: $('body').value.trim() || null,
+                  photos: paths, voice_path: voicePath, voice_seconds: voice ? voiceSeconds : null };
+      if (inMorning) row.deliver_at = nextMorning();
+      var ins = await Auth.client.from('porch_messages').insert(row);
+      if (ins.error && !alreadyThere(ins.error)) throw ins.error;
+    } catch (e) {
+      busy(false);
+      $('sentNote').textContent = notSetUp(e)
+        ? 'The porch is not set up yet (run migration 032 in Supabase).'
+        : 'The cardinal could not leave. Check the connection and try again.';
+      return;
+    }
+    // off it goes
+    var bird = $('bird'); bird.classList.add('fly');
+    setTimeout(function () { bird.classList.remove('fly'); }, 2200);
+    $('sentNote').textContent = inMorning ? 'The cardinal will arrive in the morning.' : 'The cardinal is on its way!';
+    photos.forEach(function (p) { URL.revokeObjectURL(p.url); });
+    voice = null; photos = []; draftId = null; $('body').value = ''; $('micHint').textContent = '';
+    micIdle(); drawThumbs();
+    busy(false);
+    refresh();
+  };
+
+  // ---- the cardinal's trips: what was sent, where it is, and what came back ----
+  function when(iso) {
+    var d = new Date(iso), today = new Date().toDateString() === d.toDateString();
+    var t = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+    return today ? t : d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ', ' + t;
+  }
+  function parts(m) {
+    var a = [];
+    if (m.voice_path) a.push('a voice note');
+    if (m.photos && m.photos.length) a.push(m.photos.length === 1 ? 'a photo' : m.photos.length + ' photos');
+    if (m.body) a.push('a note');
+    return a.join(' and ') || 'a hello';
+  }
+  function status(m) {
+    if (m.opened_at) return 'Opened ✓ ' + when(m.opened_at);
+    if (m.landed_at) return 'Waiting on Mama K\'s porch railing';
+    if (new Date(m.deliver_at) > new Date()) return 'Will arrive ' + when(m.deliver_at);
+    return 'On its way';
+  }
+  async function playPath(path) {
+    var d = await store().download(path);
+    if (!d.error && d.data) Voice.playBlob(d.data);
+  }
+  async function refresh() {
+    if (!hh) return;
+    var r = await Auth.client.from('porch_messages').select('*').eq('household_id', hh).order('created_at', { ascending: false }).limit(20);
+    var box = $('list');
+    if (r.error) { box.innerHTML = '<div class="hint">' + (notSetUp(r.error) ? 'The porch is not set up yet (run migration 032 in Supabase).' : 'Could not look right now.') + '</div>'; return; }
+    var rows = r.data || [];
+    if (!rows.length) { box.innerHTML = '<div class="hint">Nothing yet. Send the first one!</div>'; return; }
+    box.innerHTML = '';
+    var justSeen = [];
+    rows.forEach(function (m) {
+      var d = document.createElement('div');
+      if (m.direction === 'from_porch') {
+        d.className = 'item reply';
+        d.innerHTML = '<div class="what"><b>🐦 ' + esc(m.from_name) + ' sent ' + esc(parts(m)) + ' back</b><span>' + esc(when(m.created_at)) + (m.body ? ' · ' + esc(m.body) : '') + '</span></div>';
+        if (m.voice_path) {
+          var b = document.createElement('button'); b.textContent = '▶'; b.setAttribute('aria-label', 'Play the reply');
+          b.onclick = function () { playPath(m.voice_path); };
+          d.appendChild(b);
+        }
+        if (!m.opened_at && !seenReplies[m.id]) { seenReplies[m.id] = true; justSeen.push(m.id); }
+      } else {
+        d.className = 'item';
+        d.innerHTML = '<div class="what"><b>' + esc(m.from_name) + ' sent ' + esc(parts(m)) + '</b><span>' + esc(status(m)) + '</span></div>';
+      }
+      box.appendChild(d);
+    });
+    // a reply counts as opened once it has been shown here
+    if (justSeen.length) Auth.client.from('porch_messages').update({ opened_at: new Date().toISOString() }).in('id', justSeen).then(function () {});
+  }
+
+  async function init() {
+    micIdle();
+    try {
+      await Auth.ready;
+      var r = await Auth.client.rpc('my_household_ids');
+      hh = r.data && r.data[0];
+    } catch (e) {}
+    if (!hh) { $('sentNote').textContent = 'Could not find your family. Check the connection and open this again.'; return; }
+    await loadNames();
+    refresh();
+    setInterval(function () { if (!document.hidden) refresh(); }, 10000);
+  }
+  init();
+})();
+</script>
+</body>
+</html>

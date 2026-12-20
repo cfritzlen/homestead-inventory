@@ -1,0 +1,665 @@
+/*
+  frame-ui.js — FRAME. Her side of the experience, and the one public object: window.Porch.
+  Holds: stage scaling, the clock and weather line, the cardinal delivery sequence,
+  the panels (voice note, postcard, written note, recording a reply, the bell, earlier
+  letters, Pollyanna Press), the soft chime, and pause-when-hidden.
+  Depends only on MP.astro, MP.art, MP.scene, MP.fx and MP.recorder. It never reads the
+  phone or the simulator; they (or a real host page) talk to it through window.Porch:
+
+    Porch.deliver(msg)          msg = { id, from, body, photos: [url...], voice: url|null, seconds }
+                                Yeti notices, the cardinal flies in and lands with a letter.
+    Porch.setLetters(list)      earlier letters; same shape plus sentAt (Date or ISO string)
+    Porch.setConditions(c)      c = { date, season, weather, tempF }. date may be a Date, or
+                                { y, m, d, minutes } in Millerton clock time, or null for the
+                                real time. Any field left out keeps its value.
+    Porch.getConditions()       current conditions plus today's sunrise and sunset
+    Porch.setPress(edition)     { date, edition, headline, body: [paragraphs], note, signed, sample }
+    Porch.setEditions(list)     earlier editions (same shape)
+    Porch.estimateTempF(season, weather, minutes, date)
+  Callbacks a host page may set (all optional):
+    Porch.onLanded(id)  Porch.onOpened(id)  Porch.onHello(id)  (id is null when she starts it)
+    Porch.onVoiceReply(id, blobOrNull, seconds)  Porch.onLettersOpen()  Porch.onPressOpen()
+
+  Weather: the real build will fetch Open-Meteo on the device (or from the family app) and
+  pass { weather, tempF } here through Porch.setConditions. No network calls are made here.
+*/
+(function () {
+  'use strict';
+  var MP = window.MP = window.MP || {};
+  var A = MP.astro, I = MP.art.icons, S;
+  var stage, holder, panels, clockTime, clockDate, wxIcon, wxText, noteBar, ticket;
+  var cond = { live: true, y: 2026, m: 12, d: 20, minutes: 600, season: null, weather: null, tempF: null };
+  var info = { alt: 0, morning: true, times: null };
+  var interacted = false, audioCtx = null, reduced = false;
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function call(name) {
+    var fn = Porch[name];
+    if (typeof fn === 'function') {
+      try { fn.apply(null, Array.prototype.slice.call(arguments, 1)); } catch (e) { /* host errors stay with the host */ }
+    }
+  }
+  function possessive(name) { return name + '\u2019s'; }
+  function fmt(s) { return MP.recorder.fmt(s); }
+  function kindOf(msg) {
+    if (msg.photos && msg.photos.length) return 'postcard';
+    if (msg.voice || msg.seconds > 0) return 'voice';
+    return 'note';
+  }
+  function kindLabel(msg) {
+    var k = kindOf(msg);
+    return k === 'postcard' ? 'A postcard from ' + msg.from : k === 'voice' ? 'A note from ' + msg.from : 'A letter from ' + msg.from;
+  }
+  function normalize(msg) {
+    var m = {};
+    for (var k in msg) m[k] = msg[k];
+    m.id = m.id || ('m' + Date.now() + Math.floor(Math.random() * 1000));
+    m.from = m.from || 'the family';
+    m.body = m.body || '';
+    m.photos = (m.photos || []).slice(0, 3);
+    m.voice = m.voice || null;
+    m.seconds = m.seconds || 0;
+    return m;
+  }
+
+  // ---------- the soft chime (only after she or someone has tapped the page) ----------
+  function chime() {
+    if (!interacted) return;
+    try {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      if (!audioCtx) audioCtx = new Ctx();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      var now = audioCtx.currentTime, notes = [1318.5, 1760, 2093];
+      for (var i = 0; i < notes.length; i++) {
+        var o = audioCtx.createOscillator(), g = audioCtx.createGain(), t = now + i * 0.16;
+        o.type = 'sine'; o.frequency.value = notes[i];
+        g.gain.setValueAtTime(0.0001, t);
+        g.gain.exponentialRampToValueAtTime(0.05, t + 0.03);
+        g.gain.exponentialRampToValueAtTime(0.0001, t + 1.1);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(t); o.stop(t + 1.2);
+      }
+    } catch (e) { /* no sound */ }
+  }
+
+  // ---------- conditions and the clock ----------
+  function estimateTempF(season, weather, minutes, date) {
+    var base = { winter: 26, spring: 54, summer: 77, autumn: 52 }[season] || 50;
+    var swing = { winter: 7, spring: 9, summer: 9, autumn: 9 }[season] || 8;
+    var t = base + swing * Math.cos((minutes - 900) / 1440 * 2 * Math.PI);
+    var mod = { clear: 0, partly: -1, overcast: -3, mist: -2, rain: -5, storm: -4, snow: -3 }[weather] || 0;
+    t += mod;
+    if (weather === 'snow') t = Math.min(t, 31);
+    if (weather === 'rain' && season === 'winter') t = Math.max(t, 34);
+    return Math.round(t);
+  }
+
+  function readLive() {
+    var n = A.nowInMillerton();
+    cond.y = n.y; cond.m = n.m; cond.d = n.d; cond.minutes = n.minutes;
+  }
+
+  function setConditions(c) {
+    c = c || {};
+    if ('date' in c) {
+      if (c.date === null) { cond.live = true; readLive(); }
+      else if (c.date instanceof Date) {
+        cond.live = false;
+        try {
+          var p = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' }).formatToParts(c.date), o = {};
+          for (var i = 0; i < p.length; i++) o[p[i].type] = p[i].value;
+          cond.y = +o.year; cond.m = +o.month; cond.d = +o.day; cond.minutes = (+o.hour % 24) * 60 + (+o.minute);
+        } catch (e) {
+          cond.y = c.date.getFullYear(); cond.m = c.date.getMonth() + 1; cond.d = c.date.getDate();
+          cond.minutes = c.date.getHours() * 60 + c.date.getMinutes();
+        }
+      } else {
+        cond.live = false;
+        cond.y = c.date.y; cond.m = c.date.m; cond.d = c.date.d; cond.minutes = c.date.minutes;
+      }
+    }
+    if (c.season) cond.season = c.season;
+    if (c.weather) cond.weather = c.weather;
+    if ('tempF' in c) cond.tempF = c.tempF;
+    dirty = true;
+  }
+
+  function current() {
+    var season = cond.season || A.seasonOf(cond.m);
+    var weather = cond.weather || (season === 'winter' ? 'snow' : 'clear');
+    var tempF = cond.tempF == null ? estimateTempF(season, weather, cond.minutes) : cond.tempF;
+    return { y: cond.y, m: cond.m, d: cond.d, minutes: cond.minutes, season: season, weather: weather, tempF: tempF, live: cond.live };
+  }
+
+  var lastText = '';
+  function renderText(c) {
+    var night = info.alt < -3;
+    var t = A.fmtTime(c.minutes), d = A.fmtDate(c.y, c.m, c.d);
+    var w = c.weather + (night ? 'n' : 'd');
+    var key = t + d + w + c.tempF;
+    if (key === lastText) return;
+    lastText = key;
+    clockTime.textContent = t;
+    clockDate.textContent = d;
+    wxIcon.innerHTML = I.wx(c.weather, night);
+    wxText.textContent = 'Millerton \u00b7 ' + c.tempF + '\u00b0F';
+    // Pollyanna Press is most prominent in the morning, quieter later, always there
+    var morning = c.minutes >= (info.times ? info.times.sunrise - 60 : 360) && c.minutes < 720;
+    ticket.className = morning ? 'morning' : (night ? 'quiet night' : 'quiet');
+  }
+
+  // ---------- main loop ----------
+  var dirty = true, lastTs = 0, lastLive = 0, loopId = null, hidden = false;
+  function loop(ts) {
+    loopId = null;
+    if (hidden) return;
+    var dt = lastTs ? Math.min(1, (ts - lastTs) / 1000) : 0;
+    if (cond.live && ts - lastLive > 1000) { lastLive = ts; readLive(); dirty = true; }
+    // run the scene at most every 200 ms unless something changed; snow builds on real time
+    if (dirty || ts - lastTs > 200) {
+      var c = current();
+      info = S.update(c, dt);
+      renderText(c);
+      lastTs = ts; dirty = false;
+    }
+    loopId = true; MP.nextFrame(loop);
+  }
+
+  function onVisibility() {
+    hidden = document.hidden;
+    stage.classList.toggle('paused', hidden);
+    MP.fx.pause(hidden);
+    if (!hidden && !loopId) { lastTs = 0; loopId = true; MP.nextFrame(loop); }
+  }
+
+  // ---------- fitting the 1920x1080 stage into its holder ----------
+  function fit() {
+    if (!holder || !stage) return;
+    var w = holder.clientWidth, h = holder.clientHeight;
+    var frameOnly = document.body.classList.contains('frame-only');
+    var s = frameOnly ? Math.min(w / 1920, h / 1080) : w / 1920;
+    if (!frameOnly) holder.style.height = Math.round(1080 * s) + 'px';
+    var ox = frameOnly ? (w - 1920 * s) / 2 : 0, oy = frameOnly ? (h - 1080 * s) / 2 : 0;
+    stage.style.transform = 'translate(' + ox.toFixed(1) + 'px,' + oy.toFixed(1) + 'px) scale(' + s.toFixed(5) + ')';
+  }
+
+  // ---------- the delivery sequence ----------
+  var flow = { state: 'idle', msg: null, queue: [], linger: null };
+  var letters = [];
+
+  function deliver(msg) {
+    flow.queue.push(normalize(msg));
+    pump();
+  }
+
+  function pump() {
+    if (!flow.queue.length) return;
+    if (flow.state === 'lingering') { clearTimeout(flow.linger); birdLeaves(false, function () { pump(); }); return; }
+    if (flow.state !== 'idle') return;
+    var msg = flow.queue.shift();
+    flow.msg = msg; flow.state = 'incoming';
+    S.yeti.hold('alert'); // Yeti hears it first
+    setTimeout(function () {
+      flow.state = 'flying';
+      S.bird.flyIn(true, function () {
+        S.bird.setDown();
+        flow.state = 'waiting';
+        S.yeti.hold('watching');
+        chime();
+        showBar(msg);
+        call('onLanded', msg.id);
+      });
+    }, reduced ? 300 : 2400);
+  }
+
+  function birdLeaves(carry, done) {
+    flow.state = 'leaving';
+    S.yeti.hold('farewell');
+    S.bird.flyOut(carry, function () {
+      setTimeout(function () { S.yeti.release(); }, 1400);
+      flow.state = 'idle'; flow.msg = null;
+      if (done) done(); else pump();
+    });
+  }
+
+  function linger() {
+    // she closed the letter without replying: he stays a little while, then goes home
+    flow.state = 'lingering';
+    S.bird.clearRail();
+    clearTimeout(flow.linger);
+    flow.linger = setTimeout(function () { if (flow.state === 'lingering') birdLeaves(false); }, 25000);
+  }
+
+  function showBar(msg) {
+    var k = kindOf(msg);
+    document.getElementById('noteBarText').textContent = kindLabel(msg);
+    document.getElementById('noteBarWave').innerHTML = k === 'voice' ? waveHtml(msg.id, 26, 'mini') : '';
+    document.getElementById('noteBarTime').textContent = k === 'voice' ? fmt(msg.seconds) : '';
+    noteBar.className = 'kind-' + k;
+  }
+  function hideBar() { noteBar.className = 'hidden'; }
+
+  function openWaiting() {
+    if (flow.state === 'waiting') {
+      flow.state = 'open';
+      hideBar();
+      S.bird.clearRail();
+      addLetter(flow.msg);
+      openMessage(flow.msg, 'live');
+      call('onOpened', flow.msg.id);
+    } else if (flow.state === 'lingering' && flow.msg) {
+      clearTimeout(flow.linger);
+      flow.state = 'open';
+      openMessage(flow.msg, 'live');
+    }
+  }
+
+  function addLetter(msg) {
+    var m = normalize(msg);
+    // no date given: use the frame's own date (the real one, or the simulator's)
+    m.sentAt = m.sentAt || new Date(cond.y, cond.m - 1, cond.d, Math.floor(cond.minutes / 60), Math.round(cond.minutes % 60));
+    letters = [m].concat(letters.filter(function (x) { return x.id !== m.id; }));
+    S.setLettersVisible(letters.length > 0);
+  }
+
+  function setLetters(list) {
+    letters = (list || []).map(normalize);
+    S.setLettersVisible(letters.length > 0);
+  }
+
+  // ---------- waveform ----------
+  function waveHtml(seed, n, cls) {
+    var r = MP.art.rng(String(seed).split('').reduce(function (a, c) { return a + c.charCodeAt(0); }, 7)), out = '';
+    for (var i = 0; i < n; i++) {
+      var env = Math.sin(Math.PI * (i + 0.5) / n);
+      var h = 0.18 + env * (0.3 + r() * 0.7);
+      out += '<span class="bar" style="height:' + Math.round(h * 100) + '%"><i style="animation-delay:-' + (r() * 0.9).toFixed(2) + 's"></i></span>';
+    }
+    return '<span class="wave ' + (cls || '') + '">' + out + '</span>';
+  }
+
+  // Playback: a real voice URL plays through an Audio element; otherwise it is simulated
+  var player = null;
+  function stopPlayer() {
+    if (!player) return;
+    clearInterval(player.timer);
+    if (player.audio) { try { player.audio.pause(); } catch (e) { /* ignore */ } }
+    if (player.wave) player.wave.classList.remove('playing');
+    player = null;
+  }
+  function play(msg, root) {
+    stopPlayer();
+    var wave = root.querySelector('.wave'), timeEl = root.querySelector('.play-time'), btn = root.querySelector('[data-act="play"]');
+    var bars = wave ? wave.querySelectorAll('.bar') : [];
+    var total = msg.seconds || 20, t0 = Date.now(), audio = null;
+    if (msg.voice) {
+      try {
+        audio = new Audio(msg.voice);
+        var pr = audio.play();
+        if (pr && pr.catch) pr.catch(function () { audio = null; if (player) player.audio = null; });
+      } catch (e) { audio = null; }
+    }
+    player = { audio: audio, wave: wave, timer: null };
+    if (wave) wave.classList.add('playing');
+    if (btn) { btn.innerHTML = '<span class="ic">' + I.pause + '</span><span>Pause</span>'; btn.setAttribute('data-act', 'pause'); }
+    player.timer = setInterval(function () {
+      var el = audio && !isNaN(audio.currentTime) ? audio.currentTime : (Date.now() - t0) / 1000;
+      var dur = audio && isFinite(audio.duration) && audio.duration > 0 ? audio.duration : total;
+      var p = Math.min(1, el / dur);
+      for (var i = 0; i < bars.length; i++) bars[i].classList.toggle('on', i / bars.length <= p);
+      if (timeEl) timeEl.textContent = fmt(el) + ' / ' + fmt(dur);
+      if (p >= 1 || (audio && audio.ended)) {
+        stopPlayer();
+        if (btn) { btn.innerHTML = '<span class="ic">' + I.again + '</span><span>Play again</span>'; btn.setAttribute('data-act', 'play'); }
+      }
+    }, 100);
+  }
+
+  // ---------- panels ----------
+  var openMsg = null, openMode = null, rec = null, recResult = null;
+
+  function closePanels() {
+    stopPlayer();
+    if (rec) { rec.cancel(); rec = null; }
+    recResult = null;
+    panels.innerHTML = '';
+    stage.classList.remove('panel-open');
+    try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+  }
+  function showPanel(html, cls) {
+    stopPlayer();
+    panels.innerHTML = '<div class="overlay ' + (cls || '') + '">' + html + '</div>';
+    stage.classList.add('panel-open');
+  }
+  function backBtn(act) {
+    return '<button type="button" class="back-btn" data-act="' + (act || 'back') + '" aria-label="Back">' + I.back + '</button>';
+  }
+
+  function actionsHtml(mode) {
+    if (mode === 'archive') return '';
+    return '<div class="actions">' +
+      '<button type="button" class="btn gold" data-act="hello"><span class="ic bird">' + I.bird('#b81d25') + '</span><span>Send a hello back</span></button>' +
+      '<button type="button" class="btn outline" data-act="record"><span class="ic">' + I.mic + '</span><span>Record a reply</span></button></div>';
+  }
+
+  function voiceBlock(msg, big) {
+    return '<div class="voice-row ' + (big ? 'big' : '') + '">' +
+      '<button type="button" class="play-btn" data-act="play" aria-label="Play"><span class="ic">' + I.play + '</span><span>Play</span></button>' +
+      waveHtml(msg.id, big ? 46 : 40) +
+      '<span class="play-time">0:00 / ' + fmt(msg.seconds || 20) + '</span></div>';
+  }
+
+  function openMessage(msg, mode) {
+    openMsg = msg; openMode = mode;
+    var k = kindOf(msg), html;
+    var back = backBtn(mode === 'archive' ? 'lettersBack' : 'back');
+    if (k === 'voice') {
+      html = back + '<section class="green-panel">' +
+        '<div class="gp-sun">' + I.sunFace(120) + '</div><div class="gp-moon">' + I.moonFace(110) + '</div>' +
+        '<h2>' + esc(possessive(msg.from)) + ' note</h2>' +
+        '<div class="gp-rule"><span></span>' + I.star(26) + '<span></span></div>' +
+        voiceBlock(msg, true) +
+        (msg.body ? '<p class="gp-words">\u201c' + esc(msg.body) + '\u201d</p>' : '') +
+        '<div class="act-area">' + actionsHtml(mode) + '</div></section>';
+      showPanel(html, 'side');
+    } else if (k === 'postcard') {
+      var ph = '';
+      for (var i = 0; i < msg.photos.length; i++) {
+        ph += '<button type="button" class="photo" data-act="photo" data-i="' + i + '" aria-label="Look closer"><img src="' + esc(msg.photos[i]) + '" alt=""></button>';
+      }
+      html = back + '<section class="postcard n' + msg.photos.length + '">' +
+        '<div class="pc-corner left">' + sprig() + '</div><div class="pc-corner right">' + sprig(true) + '</div>' +
+        '<div class="pc-stars">' + I.star(22) + I.star(34) + I.star(18) + '</div>' +
+        '<h2>A postcard from ' + esc(msg.from) + '</h2>' +
+        '<div class="photos">' + ph + '</div>' +
+        (msg.body ? '<p class="pc-words">' + esc(msg.body) + '</p>' : '') +
+        '<div class="pc-bottom">' + ((msg.voice || msg.seconds > 0) ? voiceBlock(msg, false) : '') +
+        '<div class="act-area">' + actionsHtml(mode) + '</div></div></section>';
+      showPanel(html, 'center');
+    } else {
+      html = back + '<section class="paper">' +
+        '<div class="paper-date">' + esc(msg.sentAt ? dateLine(msg.sentAt) : A.fmtDate(cond.y, cond.m, cond.d)) + '</div>' +
+        '<p class="hand">' + esc(msg.body) + '</p>' +
+        '<p class="hand sig">\u2014 ' + esc(msg.from) + '</p>' +
+        '<div class="act-area">' + actionsHtml(mode) + '</div></section>';
+      showPanel(html, 'center');
+    }
+  }
+
+  function dateLine(d) {
+    try {
+      var dt = d instanceof Date ? d : new Date(d);
+      return A.MONTHS[dt.getMonth()] + ' ' + dt.getDate();
+    } catch (e) { return ''; }
+  }
+
+  function sprig(flip) {
+    return '<svg viewBox="0 0 160 120" aria-hidden="true"' + (flip ? ' style="transform:scaleX(-1)"' : '') + '>' +
+      '<path d="M10,110 C40,80 80,50 150,20" stroke="#4d3a22" stroke-width="3" fill="none"/>' +
+      '<g stroke="#2f5a3a" stroke-width="3" stroke-linecap="round">' +
+      [20, 34, 48, 62, 76, 90, 104, 118, 132].map(function (x, i) {
+        var y = 110 - (x - 10) * 0.66, l = 16 - i * 0.6;
+        return '<path d="M' + x + ',' + y.toFixed(0) + ' l' + (-l * 0.4).toFixed(1) + ',' + (-l).toFixed(1) + ' M' + x + ',' + y.toFixed(0) + ' l' + (l).toFixed(1) + ',' + (l * 0.3).toFixed(1) + '"/>';
+      }).join('') + '</g>' +
+      '<circle cx="56" cy="86" r="5" fill="#a5281c"/><circle cx="64" cy="90" r="4.5" fill="#b8321e"/><circle cx="60" cy="80" r="4" fill="#a5281c"/>' +
+      '<ellipse cx="96" cy="72" rx="8" ry="11" fill="#7a5130" transform="rotate(30 96 72)"/></svg>';
+  }
+
+  // recording a reply (from a message, or from the bell)
+  function startRecording(area, forWhom) {
+    if (rec) return;
+    stopPlayer();
+    area.innerHTML = '<div class="recording"><span class="rec-dot"></span><span class="rec-label">Recording</span><span class="rec-time">0:00</span>' +
+      '<button type="button" class="btn red" data-act="stop">Stop</button></div>';
+    var timeEl = area.querySelector('.rec-time');
+    rec = MP.recorder.start(function (s) { timeEl.textContent = fmt(s); });
+    rec.onAutoStop = function () { stopRecording(area, forWhom); };
+  }
+  function stopRecording(area, forWhom) {
+    if (!rec) return;
+    var h = rec; rec = null;
+    area.innerHTML = '<div class="recording"><span class="rec-label">One moment</span></div>';
+    h.stop().then(function (r) {
+      recResult = r;
+      area.innerHTML = '<div class="ready"><p>Your voice note is ready. ' + fmt(r.seconds) + '</p>' +
+        '<div class="actions"><button type="button" class="btn gold" data-act="sendReply" data-for="' + forWhom + '"><span class="ic bird">' + I.bird('#b81d25') + '</span><span>Send it with the cardinal</span></button>' +
+        '<button type="button" class="btn outline" data-act="redo" data-for="' + forWhom + '"><span class="ic">' + I.again + '</span><span>Start over</span></button></div></div>';
+    });
+  }
+
+  function sendHello(id) {
+    closePanels();
+    if (id !== null && flow.msg && (flow.state === 'open' || flow.state === 'lingering')) {
+      clearTimeout(flow.linger);
+      S.bird.pickUp();
+      birdLeaves(true);
+      call('onHello', id);
+    } else {
+      herOwnFlight();
+      call('onHello', null);
+    }
+  }
+
+  function sendReply(id) {
+    var r = recResult || { seconds: 0, blob: null, url: null };
+    recResult = null;
+    closePanels();
+    if (id !== null && flow.msg && (flow.state === 'open' || flow.state === 'lingering')) {
+      clearTimeout(flow.linger);
+      S.bird.pickUp();
+      birdLeaves(true);
+    } else herOwnFlight();
+    call('onVoiceReply', id, r.blob || null, r.seconds);
+  }
+
+  // She starts one herself: the cardinal comes for it, then carries it away
+  function herOwnFlight() {
+    if (flow.state === 'lingering') { clearTimeout(flow.linger); S.bird.pickUp(); birdLeaves(true); return; }
+    flow.state = 'collecting';
+    S.yeti.hold('alert');
+    S.bird.flyIn(false, function () {
+      S.yeti.hold('watching');
+      setTimeout(function () { S.bird.pickUp(); birdLeaves(true); }, 1600);
+    });
+  }
+
+  function openBell() {
+    var waiting = flow.state === 'waiting';
+    var busy = flow.state === 'incoming' || flow.state === 'flying' || flow.state === 'leaving' || flow.state === 'collecting';
+    var body;
+    if (waiting) {
+      body = '<p class="gp-sub">A letter is waiting for you first.</p><div class="actions"><button type="button" class="btn gold" data-act="openWaiting"><span>Open it</span></button></div>';
+    } else if (busy) {
+      body = '<p class="gp-sub">The cardinal is on the wing. Ring again in a moment.</p>';
+    } else {
+      body = '<p class="gp-sub">to the family</p>' +
+        '<div class="act-area"><div class="actions">' +
+        '<button type="button" class="btn gold" data-act="bellHello"><span class="ic bird">' + I.bird('#b81d25') + '</span><span>Send a hello</span></button>' +
+        '<button type="button" class="btn outline" data-act="bellRecord"><span class="ic">' + I.mic + '</span><span>Record a voice note</span></button></div></div>';
+    }
+    showPanel(backBtn() + '<section class="green-panel bell-panel">' +
+      '<div class="gp-sun">' + I.sunFace(120) + '</div><div class="gp-moon">' + I.moonFace(110) + '</div>' +
+      '<h2>Send a cardinal</h2><div class="gp-rule"><span></span>' + I.star(26) + '<span></span></div>' + body + '</section>', 'side');
+  }
+
+  function openLetters() {
+    call('onLettersOpen');
+    var rows = '';
+    if (!letters.length) rows = '<p class="empty">No letters yet. They will gather here.</p>';
+    for (var i = 0; i < letters.length; i++) {
+      var m = letters[i], k = kindOf(m);
+      var what = k === 'postcard' ? 'A postcard' + (m.photos.length > 1 ? ', ' + m.photos.length + ' pictures' : '') : k === 'voice' ? 'A voice note, ' + fmt(m.seconds) : 'A letter';
+      rows += '<button type="button" class="letter-row" data-act="openLetter" data-i="' + i + '">' +
+        '<span class="lr-seal"></span><span class="lr-from">' + esc(m.from) + '</span>' +
+        '<span class="lr-what">' + esc(what) + '</span><span class="lr-date">' + esc(dateLine(m.sentAt)) + '</span></button>';
+    }
+    showPanel(backBtn() + '<section class="letters"><h2>Earlier letters</h2><div class="gp-rule ink"><span></span>' + I.star(22, '#9a7a3a') + '<span></span></div>' +
+      '<div class="letter-list">' + rows + '</div></section>', 'center');
+  }
+
+  // ---------- Pollyanna Press ----------
+  var press = null, editions = [];
+  function setPress(e) {
+    press = e ? JSON.parse(JSON.stringify(e)) : null;
+    if (ticket) ticket.style.display = press ? '' : 'none';
+  }
+  function setEditions(list) { editions = list || []; }
+  function canSpeak() { try { return 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function'; } catch (e) { return false; } }
+
+  function openPress(ed, isEarlier) {
+    ed = ed || press;
+    if (!ed) return;
+    if (!isEarlier) { ticket.classList.add('read'); call('onPressOpen'); }
+    var paras = '';
+    for (var i = 0; i < ed.body.length; i++) paras += '<p>' + esc(ed.body[i]) + '</p>';
+    var html = backBtn(isEarlier ? 'pressBack' : 'back') + '<section class="paper-news">' +
+      '<header class="mast"><div class="mast-rule"></div><h1>Pollyanna Press</h1>' +
+      '<div class="edition-line"><span>' + esc(ed.edition || 'Millerton edition') + '</span><span>' + esc(ed.date) + '</span>' +
+      (ed.sample ? '<span class="sample">Sample edition</span>' : '') + '</div><div class="mast-rule"></div></header>' +
+      '<div class="news-body"><article><h2>' + esc(ed.headline) + '</h2><div class="cols">' + paras + '</div></article>' +
+      '<aside class="why"><div class="why-label">Why I chose this</div><p class="hand">' + esc(ed.note) + '</p>' +
+      (ed.signed ? '<p class="hand sig">\u2014 ' + esc(ed.signed) + '</p>' : '') + '</aside></div>' +
+      '<footer class="news-actions">' +
+      (canSpeak() ? '<button type="button" class="btn ink" data-act="readAloud"><span>Read aloud</span></button>' : '') +
+      (isEarlier ? '' : '<button type="button" class="btn ink-outline" data-act="editions"><span>Earlier editions</span></button>') +
+      '</footer></section>';
+    showPanel(html, 'center');
+    panels.setAttribute('data-press', JSON.stringify({ i: isEarlier ? editions.indexOf(ed) : -1 }));
+  }
+
+  function openEditions() {
+    var rows = '';
+    for (var i = 0; i < editions.length; i++) {
+      rows += '<button type="button" class="letter-row" data-act="openEdition" data-i="' + i + '"><span class="lr-from">' + esc(editions[i].headline) + '</span>' +
+        '<span class="lr-date">' + esc(editions[i].date) + '</span></button>';
+    }
+    showPanel(backBtn('pressHome') + '<section class="letters"><h2>Earlier editions</h2><div class="gp-rule ink"><span></span>' + I.star(22, '#9a7a3a') + '<span></span></div>' +
+      '<div class="letter-list">' + (rows || '<p class="empty">The first edition is today\u2019s.</p>') + '</div></section>', 'center');
+  }
+
+  var speaking = false;
+  function readAloud(btn) {
+    try {
+      var synth = window.speechSynthesis;
+      if (speaking) { synth.cancel(); speaking = false; btn.querySelector('span').textContent = 'Read aloud'; return; }
+      var ed = press, text = ed.headline + '. ' + ed.body.join(' ') + ' Why I chose this. ' + ed.note;
+      var u = new window.SpeechSynthesisUtterance(text);
+      u.rate = 0.92;
+      u.onend = function () { speaking = false; try { btn.querySelector('span').textContent = 'Read aloud'; } catch (e) { /* gone */ } };
+      synth.cancel(); synth.speak(u);
+      speaking = true; btn.querySelector('span').textContent = 'Stop reading';
+    } catch (e) { btn.style.display = 'none'; }
+  }
+
+  // ---------- taps ----------
+  function onPanelClick(e) {
+    var t = e.target.closest ? e.target.closest('[data-act]') : null;
+    if (!t || !panels.contains(t)) return;
+    var act = t.getAttribute('data-act'), area = panels.querySelector('.act-area');
+    switch (act) {
+      case 'back':
+        closePanels();
+        if (flow.state === 'open') linger();
+        break;
+      case 'play': play(openMsg, panels); break;
+      case 'pause': stopPlayer(); t.innerHTML = '<span class="ic">' + I.play + '</span><span>Play</span>'; t.setAttribute('data-act', 'play'); break;
+      case 'hello': sendHello(openMsg ? openMsg.id : null); break;
+      case 'record': startRecording(area, 'msg'); break;
+      case 'stop': stopRecording(area, t.closest('.bell-panel') ? 'bell' : 'msg'); break;
+      case 'redo': recResult = null; startRecording(area, t.getAttribute('data-for')); break;
+      case 'sendReply': sendReply(t.getAttribute('data-for') === 'bell' ? null : (openMsg ? openMsg.id : null)); break;
+      case 'bellHello': sendHello(null); break;
+      case 'bellRecord': startRecording(area, 'bell'); break;
+      case 'openWaiting': closePanels(); openWaiting(); break;
+      case 'openLetter': openMessage(letters[+t.getAttribute('data-i')], 'archive'); break;
+      case 'lettersBack': openLetters(); break;
+      case 'photo': lightbox(openMsg.photos[+t.getAttribute('data-i')]); break;
+      case 'closeLight': var lb = panels.querySelector('.lightbox'); if (lb) lb.parentNode.removeChild(lb); break;
+      case 'readAloud': readAloud(t); break;
+      case 'editions': openEditions(); break;
+      case 'openEdition': openPress(editions[+t.getAttribute('data-i')], true); break;
+      case 'pressBack': openEditions(); break;
+      case 'pressHome': openPress(); break;
+    }
+  }
+
+  function lightbox(url) {
+    var d = document.createElement('div');
+    d.className = 'lightbox';
+    d.innerHTML = '<img src="' + esc(url) + '" alt=""><button type="button" class="back-btn close" data-act="closeLight" aria-label="Close">' + I.close + '</button>';
+    panels.firstChild.appendChild(d);
+  }
+
+  // ---------- start ----------
+  function mount() {
+    stage = document.getElementById('stage');
+    holder = document.getElementById('stageHolder');
+    panels = document.getElementById('panels');
+    clockTime = document.getElementById('clockTime');
+    clockDate = document.getElementById('clockDate');
+    wxIcon = document.getElementById('wxIcon');
+    wxText = document.getElementById('wxText');
+    noteBar = document.getElementById('noteBar');
+    ticket = document.getElementById('ticket');
+    try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { reduced = false; }
+    if (reduced) document.body.classList.add('reduced');
+    S = MP.scene;
+    S.init(document.getElementById('scene'), stage);
+    document.getElementById('ticketArt').innerHTML = I.sunrise;
+    if (!press) ticket.style.display = 'none';
+    readLive();
+    S.setLettersVisible(false);
+
+    document.addEventListener('pointerdown', function () { interacted = true; }, true);
+    document.addEventListener('keydown', function () { interacted = true; }, true);
+    document.getElementById('cardinal').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) openWaiting(); });
+    noteBar.addEventListener('click', openWaiting);
+    document.getElementById('bell').addEventListener('click', function () {
+      var b = document.querySelector('#bell .bellSwing');
+      if (b) { b.classList.remove('ring'); void b.getBoundingClientRect(); b.classList.add('ring'); }
+      setTimeout(openBell, reduced ? 0 : 450);
+    });
+    document.getElementById('letterbox').addEventListener('click', openLetters);
+    ticket.addEventListener('click', function () { openPress(); });
+    panels.addEventListener('click', onPanelClick);
+
+    window.addEventListener('resize', fit);
+    try { if (window.ResizeObserver) new ResizeObserver(fit).observe(holder); } catch (e) { /* resize event is enough */ }
+    document.addEventListener('visibilitychange', onVisibility);
+    fit();
+    loopId = true; MP.nextFrame(loop);
+  }
+
+  var Porch = window.Porch = {
+    deliver: deliver,
+    setLetters: setLetters,
+    setConditions: setConditions,
+    getConditions: function () {
+      var c = current();
+      c.times = A.sunTimes(c.y, c.m, c.d);
+      c.sunAltitude = info.alt;
+      return c;
+    },
+    setPress: setPress,
+    setEditions: setEditions,
+    setPressNote: function (note, signed) { if (press) { press.note = note; press.signed = signed; ticket.classList.remove('read'); } },
+    estimateTempF: estimateTempF,
+    resetSnow: function () { S.resetSnow(); },
+    reset: function () {
+      closePanels(); hideBar(); clearTimeout(flow.linger);
+      flow = { state: 'idle', msg: null, queue: [], linger: null };
+      S.bird.clearRail(); document.getElementById('cardinal').setAttribute('opacity', '0');
+      S.yeti.release(); ticket.classList.remove('read');
+    },
+    fit: fit,
+    // callbacks for the host page
+    onLanded: null, onOpened: null, onHello: null, onVoiceReply: null, onLettersOpen: null, onPressOpen: null
+  };
+
+  mount();
+})();

@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<!-- AUTH_GATE -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="assets/auth.js"></script>
+<script>Auth.requireAuth();</script>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Mama K's porch</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏡</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Caveat:wght@500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="porch/css/frame.css">
+<style>
+  /* Porchlight, her side: the porch scene filling the window, fed by real
+     messages. The scene is the files in /porch (window.Porch); the database is
+     assets/porch-data.js; this page only introduces them to each other.
+     Today a signed-in family member opens it to play the frame. */
+  html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
+  .bezel { position: fixed; left: 0; top: 0; right: 0; bottom: 0; background: #000; }
+  .stage-holder { width: 100%; height: 100%; }
+  #full, #trouble { position: fixed; z-index: 60; font: 600 15px system-ui, sans-serif; border-radius: 8px; }
+  #full { right: 10px; bottom: 10px; min-height: 44px; padding: 0 14px; border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.45); color: #fff; cursor: pointer; }
+  #trouble { left: 10px; bottom: 10px; padding: 8px 12px; background: rgba(0,0,0,.6); color: #F6EEDC; display: none; }
+</style>
+</head>
+<body class="frame-only">
+
+<div class="bezel">
+  <div class="stage-holder" id="stageHolder">
+    <div class="stage" id="stage">
+      <!-- porch/js/art.js fills this SVG with the sky, countryside, porch, Yeti and the cardinal -->
+      <svg id="scene" viewBox="0 0 1920 1080" width="1920" height="1080" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"></svg>
+      <canvas id="fx" width="960" height="540"></canvas>
+      <div id="flash"></div>
+
+      <div id="clock"><div id="clockTime"></div><div id="clockDate"></div></div>
+      <div id="wx"><span id="wxIcon"></span><span id="wxText">Millerton</span></div>
+
+      <button type="button" id="noteBar" class="hidden" aria-label="Open the note">
+        <span class="nb-play"><svg viewBox="0 0 40 40"><path d="M15 11 L30 20 L15 29 Z"/></svg></span>
+        <span class="nb-text" id="noteBarText"></span>
+        <span class="nb-wave" id="noteBarWave"></span>
+        <span class="nb-time" id="noteBarTime"></span>
+      </button>
+
+      <!-- Pollyanna Press is not built yet; the ticket stays hidden until an edition is set -->
+      <button type="button" id="ticket" aria-label="Open Pollyanna Press" style="display:none">
+        <span class="tk-art" id="ticketArt"></span>
+        <span class="tk-words">
+          <span class="tk-title">Pollyanna Press</span>
+          <span class="tk-sub" id="ticketSub">Today’s good news</span>
+        </span>
+      </button>
+
+      <div id="panels"></div>
+    </div>
+  </div>
+</div>
+
+<button type="button" id="full">Full screen</button>
+<div id="trouble"></div>
+
+<script src="porch/js/astro.js"></script>
+<script src="porch/js/art.js"></script>
+<script src="porch/js/weather-fx.js"></script>
+<script src="porch/js/recorder.js"></script>
+<script src="porch/js/scene.js"></script>
+<script src="porch/js/frame-ui.js"></script>
+<script src="assets/voice.js"></script>
+<script src="assets/porch-data.js"></script>
+<script>
+(function () {
+  var LETTERS_SHOWN = 12, WEATHER_EVERY = 15 * 60 * 1000;
+  var trouble = document.getElementById('trouble');
+  function say(text) { trouble.textContent = text || ''; trouble.style.display = text ? 'block' : 'none'; }
+
+  Porch.setPress(null);
+
+  // ---- full screen, for the real effect ----
+  var full = document.getElementById('full');
+  full.onclick = function () { try { document.documentElement.requestFullscreen(); } catch (e) {} };
+  document.addEventListener('fullscreenchange', function () { full.style.display = document.fullscreenElement ? 'none' : ''; });
+
+  // ---- Millerton's real weather (Open-Meteo: free, no account; the town, not her address) ----
+  function weatherName(code) {
+    if (code === 0) return 'clear';
+    if (code === 1 || code === 2) return 'partly';
+    if (code === 3) return 'overcast';
+    if (code === 45 || code === 48) return 'mist';
+    if (code >= 95) return 'storm';
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) return 'snow';
+    if (code >= 51) return 'rain';
+    return 'clear';
+  }
+  async function weather() {
+    try {
+      var r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.95&longitude=-73.51&current=temperature_2m,weather_code&temperature_unit=fahrenheit');
+      var j = await r.json(), c = j && j.current;
+      if (c && typeof c.weather_code === 'number') Porch.setConditions({ weather: weatherName(c.weather_code), tempF: Math.round(c.temperature_2m) });
+    } catch (e) { /* no connection: the scene keeps its last weather */ }
+  }
+  weather();
+  setInterval(function () { if (!document.hidden) weather(); }, WEATHER_EVERY);
+
+  // ---- earlier letters ----
+  async function loadLetters() {
+    try {
+      var rows = (await PorchData.letters()).slice(0, LETTERS_SHOWN), list = [];
+      for (var i = 0; i < rows.length; i++) list.push(await PorchData.open(rows[i]));
+      Porch.setLetters(list);
+    } catch (e) {}
+  }
+
+  // ---- what she does goes back to the family ----
+  Porch.onLanded = function (id) { PorchData.landed(id); };
+  Porch.onOpened = function (id) { PorchData.opened(id).then(loadLetters); };
+  Porch.onHello = function (id) {
+    PorchData.hello(id).then(function () { say(''); }, function () { say('The hello could not leave. Check the connection.'); });
+  };
+  Porch.onVoiceReply = async function (id, blob, seconds) {
+    try {
+      if (!blob) { await PorchData.hello(id); return; }       // no microphone here: a hello goes instead
+      await PorchData.voiceReply(id, await Voice.toWav(blob), seconds);
+      say('');
+    } catch (e) { say('The reply could not leave. ' + (e.message || 'Check the connection.')); }
+  };
+
+  // ---- the cardinal brings what the family sent ----
+  PorchData.init().then(function () {
+    loadLetters();
+    PorchData.watch(function (msg) { say(''); Porch.deliver(msg); },
+                    function (e) { say(e.code === '42P01' || e.code === 'PGRST205' ? 'The porch is not set up yet (run migration 032 in Supabase).' : ''); });
+  }, function () { say('Could not find your family. Check the connection and open this again.'); });
+})();
+</script>
+</body>
+</html>
