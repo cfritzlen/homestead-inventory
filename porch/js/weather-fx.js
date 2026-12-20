@@ -64,18 +64,19 @@
   function draw(dt) {
     ctx.clearRect(0, 0, W, H);
     var t = Date.now() / 1000;
+    var dim = 1 - 0.4 * (cfg.night || 0); // snow and rain catch less light at night
     for (var i = 0; i < parts.length; i++) {
       var p = parts[i];
       if (p.kind === 'rain') {
         p.x += p.vx * dt; p.y += p.vy * dt;
         if (p.y > H) { parts[i] = make('rain'); continue; }
-        ctx.strokeStyle = 'rgba(214,226,240,' + p.a + ')';
+        ctx.strokeStyle = 'rgba(214,226,240,' + (p.a * dim).toFixed(2) + ')';
         ctx.lineWidth = 0.8;
         ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x + p.vx * 0.03, p.y - p.len); ctx.stroke();
       } else if (p.kind === 'snow') {
         p.y += p.vy * dt; p.x += (p.vx + Math.sin(t * 0.8 + p.ph) * 8) * dt;
         if (p.y > H + 4) { parts[i] = make('snow'); continue; }
-        ctx.fillStyle = 'rgba(255,255,255,' + p.a + ')';
+        ctx.fillStyle = 'rgba(255,255,255,' + (p.a * dim).toFixed(2) + ')';
         ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
       } else if (p.kind === 'fly') {
         p.x += (p.vx + Math.sin(t * 0.7 + p.ph) * 6) * dt; p.y += (p.vy + Math.cos(t * 0.5 + p.ph) * 4) * dt;

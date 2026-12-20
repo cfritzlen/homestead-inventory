@@ -79,6 +79,9 @@
 
   // How much each weather greys the sky
   var GREY = { clear: 0, partly: 0.12, mist: 0.45, overcast: 0.62, rain: 0.72, storm: 0.84, snow: 0.58 };
+  // How much of the sun and moon each weather lets through, and how many stars
+  var SUNNY = { clear: 1, partly: 0.9, mist: 0.3 };
+  var STARS = { clear: 1, partly: 0.35 };
   var DARK = { clear: 1, partly: 1, mist: 0.98, overcast: 0.9, rain: 0.8, storm: 0.66, snow: 0.94 };
 
   // Sun and moon on screen. Altitude 0 sits on the far ridge (about y 330); the hill on
@@ -142,20 +145,66 @@
       void el.offsetWidth;
       el.classList.add('on');
       viewNow = key;
-      setTimeout(function () {
+      // The old view goes only once the new one has really finished fading in (a slow
+      // tablet can run the fade late), with a long timer as a backstop.
+      var done = false;
+      function drop() {
+        if (done) return; done = true;
+        el.removeEventListener('transitionend', drop);
         if (viewNow !== key) return;
         for (var k in views) {
           if (k !== key && views[k]) { views[k].parentNode.removeChild(views[k]); views[k] = null; }
         }
-      }, reduced ? 0 : 2600);
+      }
+      if (reduced || el.classList.contains('instant')) drop();
+      else { el.addEventListener('transitionend', drop); setTimeout(drop, 20000); }
     });
   }
 
-  // Only the snowy porch is painted so far. When porch-day arrives, plug it in here:
-  // var PORCH = season === 'winter' ? 'porch-snow' : 'porch-day';
-  var PORCH = 'porch-snow';
+  // ---------- the season's branch ----------
+  var branches = {}, branchNow = null;
+  function setBranch(name) {
+    if (name === branchNow) return;
+    var first = !branchNow, old = branchNow ? branches[branchNow] : null;
+    branchNow = name;
+    var el = branches[name];
+    if (!el) { el = branches[name] = MP.art.branchEl(name); $.branches.appendChild(el); }
+    loaded(el).then(function () {
+      if (branchNow !== name) return;
+      $.branches.appendChild(el);
+      if (first || reduced) el.classList.add('instant');
+      void el.offsetWidth;
+      el.classList.add('on');
+      if (old && old !== el) old.classList.remove('on'); // the two cross-fade
+    });
+  }
 
-  var flashTimer = 0, ready = false, todNight = false;
+  // ---------- the porch: snowy in winter and whenever it snows, dry otherwise ----------
+  var porchNow = 'snow';
+  function setPorch(key) {
+    if (key === porchNow) return;
+    porchNow = key;
+    var el = $.porchArt.querySelector('[data-porch="' + key + '"]');
+    var old = $.porchArt.querySelector('[data-porch="' + (key === 'snow' ? 'dry' : 'snow') + '"]');
+    // the new porch goes on top and fades in, then the old one goes
+    $.porchArt.appendChild(el);
+    el.classList.remove('instant');
+    if (reduced) el.classList.add('instant');
+    void el.offsetWidth;
+    el.classList.add('on');
+    setTimeout(function () {
+      if (porchNow !== key) return;
+      old.classList.add('instant'); old.classList.remove('on');
+    }, reduced ? 0 : 2600);
+    art.classList.toggle('dry', key === 'dry');
+    // the cardinal and the envelope on the rail sit on the rail's top
+    var dy = key === 'dry' ? G.bird.dryDY : 0;
+    $.railEnvelope.style.top = (G.railEnvelope.y - 21 + dy) + 'px';
+    bird.reperch();
+  }
+  function isDry() { return porchNow === 'dry'; }
+
+  var flashTimer = 0, ready = false, todNight = false, nImgNow = 0;
 
   function init(svg, stageEl) {
     A = MP.astro; G = MP.art.GEO; stage = stageEl;
@@ -163,9 +212,9 @@
     art = MP.art.buildScene(svg);
     // hidden until the first paintings are in, so nothing pops in
     svg.classList.add('loading'); art.classList.add('loading');
-    var ids = ['sk0', 'sk1', 'sk2', 'sk3', 'stars', 'constellation', 'moonG', 'moonLit', 'sunG', 'sunDisc', 'clouds', 'overcast'];
+    var ids = ['sk0', 'sk1', 'sk2', 'sk3', 'stars', 'constellation', 'moonG', 'moonLit', 'sunG', 'sunDisc', 'overcast'];
     for (var i = 0; i < ids.length; i++) $[ids[i]] = svg.getElementById ? svg.getElementById(ids[i]) : document.getElementById(ids[i]);
-    ids = ['views', 'mist', 'porchArt', 'lanternLit', 'wash', 'lampGlowG', 'yeti', 'yPose', 'yBreath', 'yWalk', 'yFlip', 'yScale',
+    ids = ['views', 'branches', 'mist', 'porchArt', 'lanternLit', 'wash', 'lampGlowG', 'yeti', 'yPose', 'yBreath', 'yWalk', 'yFlip', 'yScale',
       'farYeti', 'fWalk', 'fFlip', 'fScale', 'cardinal', 'cBird', 'railEnvelope', 'mailLetters'];
     for (i = 0; i < ids.length; i++) $[ids[i]] = document.getElementById(ids[i]);
     $.svg = svg;
@@ -179,7 +228,14 @@
   function css(el, name, val) { if (el && el.style[name] !== String(val)) el.style[name] = val; }
 
   // first update: load the current view and the pieces, then show the scene
-  function firstPaint(key) {
+  function firstPaint(key, porch) {
+    if (porch === 'dry') { // the first porch is simply there
+      porchNow = 'dry';
+      var els = $.porchArt.querySelectorAll('.porchL');
+      for (var i = 0; i < els.length; i++) els[i].classList.toggle('on', els[i].getAttribute('data-porch') === 'dry');
+      art.classList.add('dry');
+      $.railEnvelope.style.top = (G.railEnvelope.y - 21 + G.bird.dryDY) + 'px';
+    }
     var p = setView(key) || Promise.resolve();
     var all = Promise.all([p, loaded(art)]);
     var timeout = new Promise(function (res) { setTimeout(res, 6000); });
@@ -198,9 +254,12 @@
     var night = clamp((-alt - 4) / 8, 0, 1); // 0 day .. 1 full night (sky)
     var day = clamp((alt + 6) / 14, 0, 1);
 
-    // the paintings for this season
+    // the paintings for this season: the view, its branch, and the porch (snowy in
+    // winter or whenever it snows). Weather never changes day or night: that is the sun's.
     var vk = viewFor(cond.season, cond.m);
-    if (!ready) { ready = true; firstPaint(vk); } else setView(vk);
+    var pk = (cond.season === 'winter' || w === 'snow') ? 'snow' : 'dry';
+    if (!ready) { ready = true; firstPaint(vk, pk); } else { setView(vk); setPorch(pk); }
+    setBranch(MP.art.BRANCH_FOR[vk] || 'winter');
 
     // stage classes for CSS (season, weather, lamp, dark)
     var cls = 's-' + cond.season + ' w-' + w + (alt < 3 ? ' lamp-on' : '') + (alt < -3 ? ' dark' : '') + (night > 0.6 ? ' night' : '');
@@ -215,24 +274,22 @@
       lastKey = key;
       var sk = sample(morning ? MORNING : EVENING, alt, 4);
       for (var i = 0; i < 4; i++) attr($['sk' + i], 'stop-color', grey(sk[i], g, dk));
-      var cloudCol = mix(grey(sk[1], 0.6, 1), '#ffffff', 0.25 + 0.55 * day);
-      if (alt > -6 && alt < 8) cloudCol = mix(cloudCol, sk[3], 0.45);
-      var puffCol = grey(cloudCol, g * 0.6, dk), stops = document.querySelectorAll('#scene .puffStop');
-      for (i = 0; i < stops.length; i++) attr(stops[i], 'stop-color', puffCol);
       attr($.overcast, 'fill', grey(mix(sk[1], '#9aa2aa', 0.55 * day), 0.7, dk * (0.5 + 0.5 * day)));
       attr($.sunDisc, 'fill', mix('#ff9c4a', '#fff6d8', clamp(alt / 14, 0, 1)));
 
       // day and night paintings: the night image fades in from golden hour (sun 4
-      // degrees up) to full night (10 degrees down)
+      // degrees up) to full night (10 degrees down). Only the sun decides this: a cloudy
+      // or stormy day keeps the day paintings (the grey wash below darkens them), and a
+      // cloudy night keeps the night ones.
       var nImg = smooth(clamp((4 - alt) / 14, 0, 1));
-      if (w === 'storm' || w === 'rain') nImg = Math.max(nImg, 0.18 * day);
       art.style.setProperty('--night', nImg.toFixed(3));
+      nImgNow = nImg;
       attr(art, 'data-tod', nImg <= 0.001 ? 'day' : nImg >= 0.999 ? 'night' : 'mix');
       todNight = nImg >= 0.999;
       // the dawn and dusk wash, greyed by the weather
       var t = sample(morning ? WASH_AM : WASH_PM, alt, 2);
       var washCol = mix(t[0], '#4c5662', clamp(g * day * 1.2, 0, 1));
-      var washOp = t[1] * (1 - g * 0.5) + g * 0.16 * day + (w === 'storm' ? 0.08 : 0);
+      var washOp = t[1] * (1 - g * 0.5) + g * 0.16 * day + (w === 'storm' ? 0.12 * day : 0);
       css($.wash, 'backgroundColor', washCol);
       css($.wash, 'opacity', washOp.toFixed(3));
     }
@@ -240,22 +297,24 @@
     // sun
     var sp = sunScreen(alt, sun.az);
     attr($.sunG, 'transform', 'translate(' + sp[0].toFixed(1) + ',' + sp[1].toFixed(1) + ')');
-    attr($.sunG, 'opacity', (alt > -3 ? (1 - g * 0.95) : 0).toFixed(2));
+    attr($.sunG, 'opacity', (alt > -3 ? (SUNNY[w] || 0) : 0).toFixed(2));
     // moon, correct phase
     var moon = A.moonInfo(cond.y, cond.m, cond.d, cond.minutes);
     var mp = sunScreen(moon.alt, moon.az);
     attr($.moonG, 'transform', 'translate(' + mp[0].toFixed(1) + ',' + mp[1].toFixed(1) + ')');
     attr($.moonLit, 'd', moonPath(moon.phase, 34));
-    var mOp = moon.alt > -2 && moon.illum > 0.03 ? (0.35 + 0.65 * night) * (1 - g * 0.9) : 0;
+    var mOp = moon.alt > -2 && moon.illum > 0.03 ? (0.35 + 0.65 * night) * (SUNNY[w] || 0) : 0;
     attr($.moonG, 'opacity', mOp.toFixed(2));
-    // stars and the constellation
-    var clearness = 1 - Math.min(1, g * 1.4);
-    attr($.stars, 'opacity', (night * clearness).toFixed(2));
+    // stars and the constellation: only in a clear sky (a few through broken cloud),
+    // never under overcast, mist, rain, storm or snow
+    attr($.stars, 'opacity', (night * (STARS[w] || 0)).toFixed(2));
     attr($.constellation, 'opacity', (night > 0.9 && w === 'clear') ? '0.85' : '0');
     // the lantern: lit from a little before sunset
     var lamp = clamp((3 - alt) / 8, 0, 1);
+    // the night porches are painted with the lantern lit: the light in the glass is only
+    // added over the day painting (dusk), and the glow on the porch stays subtle
     css($.lampGlowG, 'opacity', lamp.toFixed(2));
-    css($.lanternLit, 'opacity', lamp.toFixed(2));
+    css($.lanternLit, 'opacity', (lamp * (1 - nImgNow)).toFixed(2));
     // overcast deck
     attr($.overcast, 'opacity', ({ overcast: 0.9, rain: 0.95, storm: 1, snow: 0.8, mist: 0.6 })[w] || 0);
     // mist: chosen weather, or a soft valley mist after dawn in the green seasons
@@ -263,6 +322,7 @@
     if (w === 'mist') mistOp = 0.95;
     else if (w === 'rain') mistOp = 0.3;
     else if (morning && cond.season !== 'winter' && (w === 'clear' || w === 'partly')) mistOp = 0.5 * clamp(1 - Math.abs(alt - 3) / 9, 0, 1);
+    mistOp *= 1 - 0.65 * nImgNow; // pale mist would glow at night
     css($.mist, 'opacity', mistOp.toFixed(2));
 
     // particles
@@ -697,8 +757,8 @@
           var t = idleTok, r = Math.random(), p;
           function ok() { return t === idleTok; }
           idleBusy = true;
-          if (r < 0.4) { // an ear flick
-            p = strip('ears', 0, 2, 12).then(function () { if (ok()) return item('ears').strip.play({ from: 2, to: 0, fps: 12 }); });
+          if (r < 0.4) { // his floppy ears shift back a little and settle (rest, back, rest)
+            p = strip('ears', 0, 2, 4);
           } else if (r < 0.75) { // a slow tail swish
             p = strip('tail', 0, 2, 7).then(function () { if (ok()) return item('tail').strip.play({ from: 2, to: 0, fps: 7 }); })
               .then(function () { if (ok()) return item('tail').strip.play({ from: 0, to: 3, fps: 7 }); });
@@ -944,7 +1004,7 @@
     }
     var LAND_DY = -26; // the landing strip starts with his feet this far above the rail
     function perchX() { return G.bird.perchX; }
-    function perchY() { return G.bird.perchY; }
+    function perchY() { return G.bird.perchY + (isDry() ? G.bird.dryDY : 0); }
 
     function stopIdle() {
       idleTok++;
@@ -1027,6 +1087,8 @@
       },
       hide: function () { anim = null; perched = false; hasLetter = false; dozing = false; stopIdle(); railEnv(false); show(false); },
       isPerched: function () { return perched; },
+      // the porch changed under him (snowy or dry rail): settle him on the new rail top
+      reperch: function () { if (perched && !anim) place(perchX(), perchY(), 1, 0); },
       preload: function () { for (var k in STILL) item(k); for (k in STRIP) item(k); }
     };
   })();

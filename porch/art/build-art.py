@@ -9,12 +9,19 @@ Writes  porch/art/<name>-day.webp and <name>-night.webp
   the sky region connected to the top edge, so a pond that reflects the sky stays
   solid), edge pixels are un-mixed from the sky colour so bare branches keep no blue
   fringe.
-- Porch (porch-*-day.png, 1920x1080, transparent): the bell is cut out into its own
-  file (bell-day/night.webp, fixed box BELL_BOX) so the scene can swing it.
+  The painted night views (view-*-night.png, dark flat sky) reuse the day view's sky
+  mask and are un-mixed from their own sky colour (see key_sky).
+- Porches (porch-day/-night.png dry, porch-snow-day/-night.png snowy; 1920x1080,
+  transparent, the night ones painted with the lantern lit): the bell is cut out into
+  its own file (bell-day/night.webp and bell-snow-day/night.webp, fixed box BELL_BOX) so
+  the scene can swing it.
+- Branches (branch-*.png) are cut to BRANCH_BOX; clouds (clouds-1..3.png) get a fair,
+  a grey and two night looks, all made here.
 - Cut-outs are cropped to their content and resized to the size they are shown at (1x).
 - Every piece also gets a night version made here (navy multiply, lower brightness).
   When painted night versions arrive as <name>-night.png in the source folder they are
   used instead of the generated one.
+Group names for a partial build: views, porches, branches, clouds.
 
 Needs Pillow, numpy, OpenCV.
 """
@@ -32,8 +39,18 @@ OUT = HERE
 QUALITY = 82
 
 VIEWS = ['winter', 'thaw', 'spring', 'summer', 'autumn', 'late-fall']
-PORCHES = ['porch-snow']                 # porch-day (no snow) will plug in here
+# porch source -> bell output. Both porches are painted to the same outline (the bell,
+# lantern and letterbox sit in the same place); the snowy one has snow on the bell too.
+PORCHES = {'porch-snow': 'bell-snow', 'porch': 'bell'}
 BELL_BOX = (1680, 45, 1812, 345)         # x0, y0, x1, y1 in stage pixels; scene.js uses the same box
+# Branches reaching in from the top right, between the view and the porch (full-screen
+# paintings, cropped here to their content; art.js BRANCHES holds the same boxes).
+BRANCHES = ['winter', 'bare', 'spring', 'summer', 'autumn']
+BRANCH_BOX = (1250, 0, 1920, 330)        # every branch lies inside this box
+# Painted clouds: stored at CLOUD_W wide. Three looks each: -day (white, fair weather),
+# -grey-day (overcast), and a night version of each (dark, made here: no CSS filters).
+CLOUDS = ['clouds-1', 'clouds-2', 'clouds-3']
+CLOUD_W = 720
 # cut-outs: source name -> (output name, target width or None, target height or None)
 CUTOUTS = {
     'blanket': ('blanket', 980, None),
@@ -54,12 +71,19 @@ def save(arr, name, quality=QUALITY):
     return path
 
 
-def key_sky(rgba):
-    """Make the flat sky transparent. Returns a new RGBA float array."""
+def key_sky(rgba, mask=None):
+    """Make the flat sky transparent. Returns (new RGBA float array, mask).
+    mask = (alpha, band) of another painting of the same view (the day one): the painted
+    night views have a dark sky that is too close to dark trees to key on its own, so they
+    reuse the day's alpha (day and night are painted to the same outline, checked by
+    main()) and only the un-mixing is done with the night sky colour."""
     rgb = rgba[..., :3]
     h, w = rgb.shape[:2]
     sky = np.median(rgb[:4].reshape(-1, 3), axis=0)
     d = np.sqrt(((rgb - sky) ** 2).sum(-1))
+    if mask is not None:
+        alpha, band = mask
+        return unmix(rgb, alpha, band, sky), mask
     # sky region: pixels close to the sky colour, in patches that hold some exact sky
     # pixels (the open sky and the pockets between branches). A pond reflecting the sky
     # is never the exact flat colour, so it stays solid.
@@ -94,8 +118,21 @@ def key_sky(rgba):
     alpha[band] = a[band]
     alpha[region & (d < 5)] = 0
     alpha[alpha > 0.97] = 1
-    # un-mix the sky from edge pixels: F = (c - (1-a)*S) / a, fading to the local
-    # land colour where the pixel is so faint that un-mixing is only noise
+    return unmix(rgb, alpha, band, sky), (alpha, band)
+
+
+def unmix(rgb, alpha, band, sky):
+    """Un-mix the sky from edge pixels: F = (c - (1-a)*S) / a, fading to the local land
+    colour where the pixel is so faint that un-mixing is only noise."""
+    h, w = rgb.shape[:2]
+    solid = (~band).astype(np.float32)
+    land = np.median(rgb[~band].reshape(-1, 3), axis=0)
+    F = np.tile(land, (h, w, 1)).astype(np.float32)
+    for k in (41, 15, 7):                    # wide first, narrow overrides
+        wsum = cv2.blur(solid, (k, k))
+        csum = cv2.blur(rgb * solid[..., None], (k, k))
+        ok = wsum > 0.02
+        F[ok] = csum[ok] / wsum[ok][:, None]
     safe = np.maximum(alpha, 0.05)[..., None]
     fg = np.clip((rgb - (1 - alpha[..., None]) * sky) / safe, 0, 255)
     t = np.clip((alpha - 0.1) / 0.4, 0, 1)[..., None]
@@ -114,6 +151,14 @@ def make_night(rgba):
     out = desat * navy
     out = np.power(out, 0.9) + np.array([0.012, 0.02, 0.05], np.float32)
     return np.dstack([np.clip(out, 0, 1) * 255, rgba[..., 3:4]])
+
+
+def cloud_look(rgba, mul, grey):
+    """A cloud recoloured: grey = how far toward its own grey, mul = RGB multiplier."""
+    rgb = rgba[..., :3]
+    lum = (rgb * np.array([0.3, 0.59, 0.11], np.float32)).sum(-1, keepdims=True)
+    out = (rgb * (1 - grey) + lum * grey) * np.array(mul, np.float32)
+    return np.dstack([np.clip(out, 0, 255), rgba[..., 3:4]])
 
 
 def crop_resize(rgba, w=None, h=None):
@@ -328,30 +373,66 @@ def main():
     def wanted(n):
         return not only or n in only
 
-    for v in VIEWS if not only else []:
+    for v in VIEWS if not only or 'views' in only else []:
         name = 'view-' + v
         if not os.path.exists(os.path.join(SRC, name + '-day.png')):
             continue
-        day = key_sky(load(name + '-day'))
-        written.append(save(day, name + '-day'))
-        written.append(save(night_for(name + '-day', day, key_sky), name + '-night', quality=78))
+        day, mask = key_sky(load(name + '-day'))
+        written.append(save(day, name + '-day', quality=78))
+        if os.path.exists(os.path.join(SRC, name + '-night.png')):
+            # the painted night: check it has the same outline as the day (top of the
+            # land in each column, where the sky is the flat colour), then key it with
+            # the day's mask, un-mixing its own dark sky from the edges
+            nsrc = load(name + '-night')
+            def horizon(a):
+                s = np.median(a[:4, :, :3].reshape(-1, 3), axis=0)
+                m = np.sqrt(((a[:600, :, :3] - s) ** 2).sum(-1)) < 12
+                return np.argmin(m, axis=0)
+            dh = np.abs(horizon(load(name + '-day')) - horizon(nsrc))
+            print('  night outline vs day: mean %.1f px, 99%% %.0f px' % (dh.mean(), np.percentile(dh, 99)))
+            night = key_sky(nsrc, mask)[0]
+        else:
+            night = make_night(day)
+        written.append(save(night, name + '-night', quality=72))
         print('view', v)
     x0, y0, x1, y1 = BELL_BOX
-    for p in PORCHES if not only else []:
+    for p, bell_out in PORCHES.items() if not only or 'porches' in only else []:
         if not os.path.exists(os.path.join(SRC, p + '-day.png')):
             continue
         for tod in ('day', 'night'):
             if tod == 'day':
                 arr = load(p + '-day')
             else:
+                # painted at night with the lantern already lit: used as it is
                 painted = os.path.join(SRC, p + '-night.png')
                 arr = load(p + '-night') if os.path.exists(painted) else make_night(load(p + '-day'))
             bell = arr[y0:y1, x0:x1].copy()
             arr = arr.copy()
             arr[y0:y1, x0:x1] = 0            # the bell lives in its own file
-            written.append(save(arr, p + '-' + tod))
-            written.append(save(bell, 'bell-' + tod))
+            written.append(save(arr, p + '-' + tod, quality=78))
+            written.append(save(bell, bell_out + '-' + tod))
         print('porch', p)
+    bx0, by0, bx1, by1 = BRANCH_BOX
+    for b in BRANCHES if not only or 'branches' in only else []:
+        src = 'branch-' + b
+        if not os.path.exists(os.path.join(SRC, src + '.png')):
+            continue
+        a = load(src)
+        ys, xs = np.where(a[..., 3] > 6)
+        assert xs.min() >= bx0 and ys.min() >= by0 and xs.max() < bx1 and ys.max() < by1, src + ' outside BRANCH_BOX'
+        a = a[by0:by1, bx0:bx1]
+        written.append(save(a, src + '-day', quality=80))
+        written.append(save(make_night(a), src + '-night', quality=74))
+        print('branch', b)
+    for c in CLOUDS if not only or 'clouds' in only else []:
+        if not os.path.exists(os.path.join(SRC, c + '.png')):
+            continue
+        a, box = crop_resize(load(c), CLOUD_W)
+        written.append(save(a, c + '-day', quality=76))
+        written.append(save(cloud_look(a, (0.23, 0.26, 0.34), 0.5), c + '-night', quality=72))
+        written.append(save(cloud_look(a, (0.80, 0.83, 0.88), 0.85), c + '-grey-day', quality=76))
+        written.append(save(cloud_look(a, (0.17, 0.19, 0.25), 0.8), c + '-grey-night', quality=72))
+        print('cloud', c, a.shape[1], 'x', a.shape[0])
     for src, (out, w, h) in CUTOUTS.items():
         if not wanted(out) or not os.path.exists(os.path.join(SRC, src + '.png')):
             continue
