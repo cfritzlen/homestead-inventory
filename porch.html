@@ -12,6 +12,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🏡</text></svg>">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500;1,600&family=EB+Garamond:ital,wght@0,400;0,500;0,600;1,400&family=Caveat:wght@500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="porch/css/frame.css">
+<link rel="stylesheet" href="porch/css/animals.css">
 <style>
   /* Porchlight, her side: the porch scene filling the window, fed by real
      messages. The scene is the files in /porch (window.Porch); the database is
@@ -108,11 +109,50 @@
     if (code >= 51) return 'rain';
     return 'clear';
   }
+  // Turns Open-Meteo's hours and days into what the forecast panel shows.
+  var RANK = ['clear', 'partly', 'overcast', 'mist', 'rain', 'snow', 'storm'];   // the last one found wins a stretch of hours
+  var DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var MONTH_NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+  function partOf(hour) { return hour >= 6 && hour < 12 ? 'Morning' : hour >= 12 && hour < 17 ? 'Afternoon' : hour >= 17 && hour < 21 ? 'Evening' : 'Night'; }
+  function forecastFrom(j) {
+    var parts = [], days = [], h = j.hourly, d = j.daily, i, cur = null;
+    if (h && h.time) {
+      var today = (j.current && j.current.time || h.time[0]).slice(0, 10);
+      for (i = 0; i < h.time.length && parts.length < 5; i++) {
+        var hour = +h.time[i].slice(11, 13), name = partOf(hour), day = h.time[i].slice(0, 10);
+        if (!cur || cur.name !== name || (name !== 'Night' && cur.day !== day)) {      // one night runs past midnight
+          cur = { name: name, day: day, temps: [], weather: 'clear', rain: 0,
+                  label: day === today ? (name === 'Night' ? 'Tonight' : 'This ' + name.toLowerCase()) : 'Tomorrow ' + name.toLowerCase() };
+          parts.push(cur);
+        }
+        var w = weatherName(h.weather_code[i]);
+        if (RANK.indexOf(w) > RANK.indexOf(cur.weather)) cur.weather = w;
+        cur.temps.push(h.temperature_2m[i]);
+        cur.rain = Math.max(cur.rain, h.precipitation_probability ? h.precipitation_probability[i] || 0 : 0);
+      }
+      parts = parts.slice(0, 4).map(function (p) {
+        var sum = 0; p.temps.forEach(function (t) { sum += t; });
+        return { label: p.label, weather: p.weather, tempF: Math.round(sum / p.temps.length), rain: Math.round(p.rain) };
+      });
+    }
+    if (d && d.time) {
+      for (i = 0; i < d.time.length; i++) {
+        var t = d.time[i].split('-'), dt = new Date(+t[0], +t[1] - 1, +t[2]);
+        days.push({ name: DAY_NAMES[dt.getDay()], date: MONTH_NAMES[dt.getMonth()] + ' ' + dt.getDate(), weather: weatherName(d.weather_code[i]),
+                    hi: Math.round(d.temperature_2m_max[i]), lo: Math.round(d.temperature_2m_min[i]),
+                    rain: d.precipitation_probability_max && d.precipitation_probability_max[i] != null ? Math.round(d.precipitation_probability_max[i]) : null });
+      }
+    }
+    return { parts: parts, days: days };
+  }
   async function weather() {
     try {
-      var r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.95&longitude=-73.51&current=temperature_2m,weather_code&temperature_unit=fahrenheit');
+      var r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.95&longitude=-73.51&current=temperature_2m,weather_code&temperature_unit=fahrenheit' +
+        '&hourly=temperature_2m,weather_code,precipitation_probability&forecast_hours=30' +
+        '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&forecast_days=14&timezone=America%2FNew_York');
       var j = await r.json(), c = j && j.current;
       if (c && typeof c.weather_code === 'number' && !simOn) Porch.setConditions({ weather: weatherName(c.weather_code), tempF: Math.round(c.temperature_2m) });
+      try { Porch.setForecast(forecastFrom(j)); } catch (e2) { /* the forecast is extra: the porch's own weather still stands */ }
     } catch (e) { /* no connection: the scene keeps its last weather */ }
   }
   weather();
@@ -181,7 +221,7 @@
     } catch (e) { say('The reply could not leave. ' + (e.message || 'Check the connection.')); }
   };
 
-  // ---- the Simulator: try a time, a season, the weather, Yeti's day, Blue, a pretend note ----
+  // ---- the Simulator: try a time, a season, the weather, Yeti's day, Blue, a pretend note or video ----
   (function () {
     var box = document.getElementById('simBox'), btn = document.getElementById('simBtn');
     var pick = { time: 'now', season: 'now', weather: 'now' };
@@ -199,18 +239,31 @@
     }
     function draw() {
       box.innerHTML = '<h4>Time of day</h4>' + row('time', TIMES) + '<h4>Season</h4>' + row('season', SEASONS) + '<h4>Weather</h4>' + row('weather', WEATHERS) +
-        '<h4>Yeti</h4>' + row('yeti', YETI) + '<h4>Blue</h4>' + row('blue', BLUE) + '<h4>Cardinal</h4><div class="row"><button data-g="note">Send a pretend note</button></div>' +
+        '<h4>Yeti</h4>' + row('yeti', YETI) + '<h4>Blue</h4>' + row('blue', BLUE) + '<h4>Cardinal</h4><div class="row"><button data-g="note">Send a pretend note</button><button data-g="video">Send a pretend video</button><button data-g="videoTall">\u2026an upright one</button></div>' +
         '<h4>Pollyanna Press</h4><div class="row"><button data-g="paper">Show a sample paper</button><button data-g="fetch">Write today\u2019s paper now</button></div><p id="simPress"></p>' +
         '<div class="row" style="margin-top:12px"><button data-g="real">Back to real time and weather</button></div>' +
         '<p>Pretend only. Nothing here is saved or sent to anyone.</p>';
     }
     function apply() {
       simOn = pick.time !== 'now' || pick.season !== 'now' || pick.weather !== 'now';
-      if (!simOn) { Porch.setConditions({ date: null }); weather(); return; }
+      if (!simOn) { Porch.setConditions({ date: null, season: MP.astro.seasonOf(MP.astro.nowInMillerton().m) }); weather(); return; }
       var now = MP.astro.nowInMillerton(), t = find(TIMES, pick.time), s = find(SEASONS, pick.season);
       var c = { date: { y: now.y, m: s[3] || now.m, d: s[4] || now.d, minutes: t[2] === undefined ? now.minutes : t[2] }, season: s[2] || MP.astro.seasonOf(now.m) };
       if (pick.weather !== 'now') c.weather = pick.weather;
       Porch.setConditions(c);
+    }
+    // A pretend video: one of the two tiny sample clips in porch/sample (a wide one and an
+    // upright one), fetched whole first, the way a real video reaches the porch.
+    var clips = {};
+    function pretendVideo(tall) {
+      var file = 'porch/sample/pretend-video' + (tall ? '-tall' : '') + '.webm';
+      function go(url) {
+        Porch.deliver({ id: 'sim-' + Date.now(), from: 'the Simulator', body: 'This is a pretend video, to see how one looks on the porch.',
+                        photos: [], voice: null, seconds: 0, video: url, videoSeconds: 5 });
+      }
+      if (clips[file]) return go(clips[file]);
+      fetch(file).then(function (r) { if (!r.ok) throw new Error('missing'); return r.blob(); })
+        .then(function (b) { clips[file] = URL.createObjectURL(b); go(clips[file]); }, function () { go(file); });
     }
     // Asks for today's real paper now instead of waiting for 4 AM, then watches for it to arrive.
     function fetchPress() {
@@ -236,6 +289,7 @@
       if (g === 'yeti') { try { MP.scene.yeti.debug(k); } catch (err) {} return; }
       if (g === 'blue') { try { MP.scene.blue.debug(k); } catch (err) {} return; }
       if (g === 'note') { Porch.deliver({ id: 'sim-' + Date.now(), from: 'the Simulator', body: 'This is a pretend note, to see the cardinal arrive.', photos: [], voice: null, seconds: 0 }); return; }
+      if (g === 'video' || g === 'videoTall') { pretendVideo(g === 'videoTall'); return; }
       if (g === 'paper') { pressSample = true; pressShown = null; Porch.setEditions([]); Porch.setPress(SAMPLE_PRESS); box.classList.remove('open'); return; }
       if (g === 'fetch') { fetchPress(); return; }
       if (g === 'real') { pressSample = false; loadPress(); pick = { time: 'now', season: 'now', weather: 'now' }; } else pick[g] = k;

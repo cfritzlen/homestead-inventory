@@ -1,6 +1,6 @@
 /*
   scene.js — FRAME. Makes the scene follow time, season and weather, and moves Yeti, the
-  cardinal and Blue the cat.
+  cardinal, Blue the cat and the animals by the pond.
   Holds:
     MP.scene.init(svg, stage)       builds the scene (via MP.art), preloads the paintings
     MP.scene.update(cond, dtSec)    sky colours, sun, moon, stars, day/night cross-fade of
@@ -9,15 +9,22 @@
     MP.scene.yeti                   Yeti: his day (rest, naps, sitting up, the rail, a
                                     stretch, patrols), small life while he rests, sleep
                                     at night, and hold/release for a message
-                                    (alert, watching, farewell); debug(name) for testing
+                                    (alert, watching, farewell); debug(name) for testing;
+                                    pet() and biscuit() for the kids' play porch
     MP.scene.bird                   the cardinal: flyIn, flyOut, the letter in his beak,
                                     the envelope on the rail
     MP.scene.blue                   Blue the cat: her visits along the front of the porch,
                                     and treats() (a tap on her dish): treats drop in, she
                                     comes and eats them; debug(name) for testing
+    MP.scene.animals                the pond's animals, which come and go on their own:
+                                    ducks, geese, the hen, deer, the heron, juncos on the
+                                    rail, a falling leaf. list() the kinds that fit the
+                                    view and the weather now, show(kind) brings one out
+                                    (debug is the same), quiet(bool) stops and restarts
+                                    their own comings, state() says who is out
   Paintings that move are flip-book strips (MP.art.STRIPS) stepped by CSS steps().
-  ?fast=1 in the page address makes Yeti's day (and the waits between Blue's visits) 30
-  times quicker, to watch it.
+  ?fast=1 in the page address makes Yeti's day (and the waits between Blue's visits and
+  between the pond's animals) 30 times quicker, to watch it.
   Depends on MP.astro, MP.art and MP.fx (weather-fx.js). Only transform and opacity are
   animated; colours change only when the light really changes.
 */
@@ -220,7 +227,7 @@
     for (var i = 0; i < ids.length; i++) $[ids[i]] = svg.getElementById ? svg.getElementById(ids[i]) : document.getElementById(ids[i]);
     ids = ['views', 'branches', 'mist', 'porchArt', 'lanternLit', 'wash', 'lampGlowG', 'yeti', 'yPose', 'yBreath', 'yWalk', 'yFlip', 'yScale',
       'farYeti', 'fWalk', 'fFlip', 'fScale', 'cardinal', 'cBird', 'railEnvelope', 'mailLetters',
-      'blue', 'bWalk', 'bPose', 'dish', 'treats'];
+      'blue', 'bWalk', 'bPose', 'dish', 'treats', 'pondLife', 'leafFall', 'railLife'];
     for (i = 0; i < ids.length; i++) $[ids[i]] = document.getElementById(ids[i]);
     $.svg = svg;
     $.flash = document.getElementById('flash');
@@ -228,6 +235,7 @@
     yeti.start();
     setTimeout(bird.preload, 4500);
     blue.start();
+    animals.start();
   }
 
   function attr(el, name, val) { if (el && el.getAttribute(name) !== String(val)) el.setAttribute(name, val); }
@@ -357,6 +365,7 @@
 
     yeti.ambient(alt, w, todNight);
     bird.night(todNight);
+    animals.ambient(vk, w, alt);
     return { alt: alt, night: night, morning: morning, times: times };
   }
 
@@ -408,15 +417,17 @@
     }
     p.show = function (i) { tok++; loop = null; set(i); };
     // o: { from, to, fps } plays once and resolves on the last frame (which stays);
-    // { loop: true, fps, reverse } cycles until stop().
+    // { loop: true, fps, reverse } cycles until stop(); with from and to it cycles only
+    // those frames (the hen's three walking poses, say).
     p.play = function (o) {
       var my = ++tok, fps = o.fps || 8;
       if (o.loop) {
-        loop = { t0: now(), fps: fps, reverse: !!o.reverse };
-        if (reduced) { set(0); return Promise.resolve(); }
+        var l0 = o.from || 0, ln = (o.to != null ? o.to : S.n - 1) - l0 + 1;
+        loop = { t0: now(), fps: fps, reverse: !!o.reverse, from: l0, n: ln };
+        if (reduced) { set(l0); return Promise.resolve(); }
         reel.style.transform = '';
-        reel.style.animation = (o.reverse ? stepKeys(S.fw, S.n - 1, -1) : stepKeys(S.fw, 0, S.n)) +
-          ' ' + (S.n / fps).toFixed(3) + 's steps(' + S.n + ') infinite';
+        reel.style.animation = (o.reverse ? stepKeys(S.fw, l0 + ln - 1, l0 - 1) : stepKeys(S.fw, l0, l0 + ln)) +
+          ' ' + (ln / fps).toFixed(3) + 's steps(' + ln + ') infinite';
         return Promise.resolve();
       }
       loop = null;
@@ -445,8 +456,8 @@
     p.stop = function (at) {
       tok++;
       if (loop && at == null) {
-        var f = Math.floor((now() - loop.t0) / 1000 * loop.fps) % S.n;
-        at = loop.reverse ? S.n - 1 - f : f;
+        var f = Math.floor((now() - loop.t0) / 1000 * loop.fps) % loop.n;
+        at = loop.reverse ? loop.from + loop.n - 1 - f : loop.from + f;
       }
       loop = null;
       set(at == null ? p.frame : at);
@@ -502,6 +513,9 @@
   // he sleeps. A message always brings him back to the blanket, alert, then watching.
   // MP.scene.yeti.debug('patrol' | 'return' | 'far' | 'sit' | 'rail' | 'stretch' |
   // 'shake' | 'nap' | 'side' | 'sleep' | 'rest') runs one part of his day now.
+  // For the kids' play porch (kids-porch.html): debug('explore') is a patrol without the
+  // long waits, debug('home') calls him back to the blanket, pet() is a pat (he looks
+  // round at you and wags) and biscuit() gives him one (he sits up and it is tossed to him).
   var yeti = (function () {
     var LIE = { resting: 'yeti-resting', blink: 'yeti-blink', alert: 'yeti-alert', watching: 'yeti-watching',
       asleep: 'yeti-asleep', 'asleep-side': 'yeti-asleep-side', 'asleep-lit': 'yeti-asleep-lit' };
@@ -837,6 +851,19 @@
           function () { nextPatrol = now() + mins(45, 90); }];
       },
       far: function () { return [farIn, function () { return sleep(mins(1, 2)); }, farOut]; },
+      // straight out to the pond and back, for a child who is watching
+      explore: function () {
+        return [getUp,
+          function () { return sleep(400); },
+          walkOut,
+          function () { return sleep(1200); },
+          farIn,
+          function () { return sleep(mins(1.5, 3)); },
+          farOut,
+          function () { return sleep(800); },
+          function () { return walkBack(false); }];
+      },
+      home: function () { return rest(1, 3); },
       side: function () { return [function () { return setPose('asleep-side', 1000); }, function () { return sleep(mins(5, 15)); }]; },
       'return': function () { return [function () { return walkBack(false); }]; },
       sleep: function () {
@@ -871,6 +898,64 @@
     function restart(first) {
       if (msg) return;
       run(first || rest(0.5, 2)).then(function (ok) { if (ok && !msg) next(); });
+    }
+
+    // ---- a pat and a biscuit (the kids' play porch) ----
+    // One at a time: while he is answering, another tap is not queued (busyUntil is
+    // also a backstop, in case something else cut the answer short).
+    var patUntil = 0, biscuitUntil = 0, biscuitBox = null;
+    function wag() { // a quick happy tail: up, and to and fro
+      var t = item('tail').strip;
+      return strip('tail', 0, 2, 10).then(function () { return t.play({ from: 2, to: 1, fps: 10 }); })
+        .then(function () { return t.play({ from: 1, to: 2, fps: 10 }); })
+        .then(function () { return t.play({ from: 2, to: 1, fps: 10 }); })
+        .then(function () { return t.play({ from: 1, to: 2, fps: 10 }); })
+        .then(function () { return t.play({ from: 2, to: 0, fps: 10 }); });
+    }
+    function patSteps() {
+      if (where === 'sit') { // sitting up: he looks round at you, and stays sitting a while
+        return [
+          function () { return swap('lookback', 300); },
+          function () { return sleep(1700); },
+          function () { patUntil = 0; return swap('sitting', 300); },
+          function () { return sleep(rand(6000, 12000)); },
+          sitDown];
+      }
+      return [
+        function () { where = 'lie'; if (pose !== 'resting' || !cur || cur.key !== 'resting') return setPose('resting', /^asleep/.test(pose) ? 500 : 0); },
+        function () { return strip('headturn', 0, 2, 7); },            // he looks round at you
+        function () { return sleep(1100); },
+        function () { return reduced ? null : item('headturn').strip.play({ from: 2, to: 3, fps: 7 }); },
+        wag,
+        function () { patUntil = 0; return swap('resting', 0); }
+      ].concat(rest(0.4, 1.2));
+    }
+    // The biscuit (biscuit-day/-night.webp, drawn by build-art.py like Blue's treats) is
+    // tossed in an arc to his mouth as he sits: frame.css moves it (#yBiscuit.toss).
+    function toss() {
+      if (!biscuitBox) {
+        biscuitBox = document.createElement('div');
+        biscuitBox.id = 'yBiscuit';
+        biscuitBox.innerHTML = '<div class="bFall">' + MP.art.pair('biscuit', ' width="54" height="42"') + '</div>';
+        $.yeti.appendChild(biscuitBox);
+      }
+      return ready({ el: biscuitBox }).then(function () {
+        biscuitBox.className = '';
+        void biscuitBox.offsetWidth;
+        biscuitBox.className = 'toss';
+        return sleep(reduced ? 900 : 760);
+      }).then(function () { if (MP.sound && MP.sound.crunch) MP.sound.crunch(); });
+    }
+    function biscuitSteps() {
+      return [
+        function () { return where === 'sit' ? swap('sitting', 300) : sitUp(); },
+        function () { return sleep(250); },
+        toss,
+        function () { return sleep(1500); },                          // he has it
+        sitDown,
+        wag,
+        function () { biscuitUntil = 0; return swap('resting', 0); }
+      ].concat(rest(0.4, 1.2));
     }
 
     // ---- messages ----
@@ -924,6 +1009,9 @@
       },
       release: function () { holdS = null; if (back && msg) applyHold(); },
       state: function () { return msg ? (holdS || 'resting') : (where === 'lie' ? pose : where); },
+      // for the pond's animals: he is walking along the porch; he is walking or out on the lawn
+      walking: function () { return where === 'walking'; },
+      away: function () { return where === 'walking' || where === 'off'; },
       debug: function (name) {
         if (!ROUTINES[name]) return 'unknown: ' + Object.keys(ROUTINES).join(', ');
         if (msg) return 'busy with a message';
@@ -934,6 +1022,10 @@
             if (where !== 'off') { farHide(); X = OFF_X; where = 'off'; $.yWalk.style.transform = 'translateX(' + X + 'px)'; return swap(null, reduced ? 1200 : 400); }
             return;
           }
+          if (name === 'home' && where === 'off' && $.farYeti.classList.contains('on')) {
+            farHide();                                // he leaves the pond before he is seen on the porch
+            return sleep(1300).then(function () { return comeBack(false); });
+          }
           return comeBack(false);
         }).then(function () {
           if (name === 'patrol') nextPatrol = 0;
@@ -942,6 +1034,32 @@
           restart(steps);
         });
         return name;
+      },
+      // a pat: 'pat', or why not ('away', 'busy' with a message, 'patting' already)
+      pet: function () {
+        if (msg) return 'busy';
+        if (where === 'walking' || where === 'off') return 'away';
+        if (now() < patUntil) return 'patting';
+        patUntil = now() + 6000;
+        var p = stepP;
+        cancel();
+        stepP = p.then(function () { return where === 'sit' ? null : comeBack(false); })
+          .then(function () { restart(patSteps()); });
+        return 'pat';
+      },
+      // a biscuit: he comes (hurrying, if he is away), sits up and it is tossed to him.
+      // 'biscuit', or 'busy' with a message, or 'eating' the last one
+      biscuit: function () {
+        if (msg) return 'busy';
+        if (now() < biscuitUntil) return 'eating';
+        biscuitUntil = now() + 14000;
+        var p = stepP;
+        cancel();
+        stepP = p.then(function () {
+          if (where === 'off' && $.farYeti.classList.contains('on')) { farHide(); return sleep(1300).then(function () { return comeBack(true); }); }
+          return where === 'sit' ? null : comeBack(true);
+        }).then(function () { restart(biscuitSteps()); });
+        return 'biscuit';
       }
     };
   })();
@@ -1100,6 +1218,7 @@
       },
       hide: function () { anim = null; perched = false; hasLetter = false; dozing = false; stopIdle(); railEnv(false); show(false); },
       isPerched: function () { return perched; },
+      isHere: function () { return perched || !!anim; },   // on the rail, or flying in or out
       // the porch changed under him (snowy or dry rail): settle him on the new rail top
       reperch: function () { if (perched && !anim) place(perchX(), perchY(), 1, 0); },
       preload: function () { for (var k in STILL) item(k); for (k in STRIP) item(k); }
@@ -1358,7 +1477,500 @@
     };
   })();
 
+  // ---------- the pond's animals ----------
+  // Small things to notice behind the porch, which come and go on their own: ducks and
+  // geese on the pond (or walking on the lawn by the shore), the hen by her coop, deer on
+  // the lawn, the heron at the water's edge, two juncos on the porch rail, and now and
+  // then a leaf falling from the autumn branch. All of them keep to the right of the
+  // dock, where Yeti on his blanket does not hide the view. They are far off and small
+  // (stored at the size they are shown at, MP.art.POND), and each stands only where it
+  // can in the season's view (MP.art.VIEWS: swim, bank, heron, hen): swimmers on open
+  // water and never on the ice, walkers on grass or snow and never on the pond.
+  // What comes when (fits, weight):
+  //   ducks, geese  swim when the pond is open (not in the winter view), a quarter of
+  //                 the time walk up onto the lawn instead (by day); in winter they only
+  //                 walk, on the snow. Geese come more in spring and autumn.
+  //   hen           by day, out of the coop and back; not in the winter view or in snow
+  //   deer          mostly at dawn and dusk, rarely by day or at night; they stand a
+  //                 while and are gone (one painting: a doe grazing and a buck watching)
+  //   heron         spring, summer and autumn views, quite still, a ring on the water
+  //                 at its feet now and then
+  //   juncos        on the rail in the winter, thaw and late-fall views and in snow, by
+  //                 day; they flit off when Yeti walks along the porch or the cardinal comes
+  //   leaf          in the autumn view, one painted leaf down from the branch
+  // Nothing comes in rain or a storm, and at night almost nothing (the deer, rarely).
+  // While Yeti is out on the lawn the hen, the deer, the heron and the walkers stay away,
+  // and the deer and the walkers (who share one stretch of lawn, one kind at a time) and
+  // the heron also while the cardinal sits on the rail in front of them. A new one
+  // comes 1 to 3 minutes after the last check, and only while fewer than two kinds are
+  // out (a second one only now and then). ?fast=1 divides those waits by 30.
+  // They move by CSS transitions on transform (a glide to a new place) rather than
+  // moveX: their paths are different every time, and moveX keeps a keyframes rule for
+  // every path it has ever played. With reduced motion they do not travel or change
+  // pose: they are simply there for a while, fading in and out.
+  // MP.scene.animals: list(), show(kind) (debug(kind) is the same), quiet(bool), state().
+  var animals = (function () {
+    var KINDS = ['ducks', 'geese', 'hen', 'deer', 'heron', 'juncos', 'leaf'];
+    var P, view = null, weather = 'clear', alt = 30, started = false;
+    var out = {}, quiet = false, nextT = null, holdUntil = 0, lastKey = '';
+
+    function V() { return MP.art.VIEWS[view] || MP.art.VIEWS.winter; }
+    function secs(a, b) { return rand(a, b) * 1000 / Math.min(FAST, 3); }  // how long they stay
+    function int(a, b) { return a + Math.floor(Math.random() * (b - a + 1)); }
+
+    // ---- what fits the view, the weather and the hour ----
+    // how: 'swim' or 'walk' for ducks and geese, 'only' for the others
+    function fits(kind, how) {
+      var day = alt > 1, snowing = weather === 'snow';
+      if (!view || weather === 'rain' || weather === 'storm') return false;
+      if (how === 'swim') return !!V().swim;
+      if (how === 'walk') return day && !yeti.away() && !bird.isHere();
+      if (kind === 'hen') return day && !snowing && view !== 'winter' && !yeti.away();
+      if (kind === 'deer') return !yeti.away() && !bird.isHere();
+      if (kind === 'heron') return !snowing && !!V().heron && !yeti.away() && !bird.isHere();
+      if (kind === 'juncos') return alt > -1 && (snowing || view === 'winter' || view === 'thaw' || view === 'late-fall') && !yeti.walking() && !bird.isHere();
+      if (kind === 'leaf') return view === 'autumn' && !snowing && !reduced;
+      return false;
+    }
+    // the ways a kind can come now, the usual one first
+    function ways(kind) {
+      var w = kind === 'ducks' || kind === 'geese' ? ['swim', 'walk'] : KINDS.indexOf(kind) >= 0 ? ['only'] : [];
+      return w.filter(function (h) { return fits(kind, h); });
+    }
+    // how readily each comes by itself
+    function weight(kind) {
+      var dusk = alt > -6 && alt < 8;
+      if (alt <= -6) return kind === 'deer' && (weather === 'clear' || weather === 'partly') ? 1 : 0;
+      if (kind === 'ducks') return view === 'winter' ? 1 : 3;
+      if (kind === 'geese') return view === 'winter' ? 0.6 : view === 'summer' ? 0.8 : 2.5;
+      if (kind === 'hen') return 2;
+      if (kind === 'deer') return dusk ? 4 : 0.3;
+      if (kind === 'heron') return dusk || weather === 'mist' ? 2.5 : 1.5;
+      if (kind === 'juncos') return view === 'winter' || weather === 'snow' ? 3 : 1.5;
+      return 2; // leaf
+    }
+
+    // ---- one animal on its layer ----
+    // .an fades (opacity); .anGo inside is the point under its feet, moved by at() and
+    // go(); .anFlip turns it to face the other way; .anBox holds the strip or painting,
+    // hung from the foot point at scale s. Nearer ones (lower on the screen) lie on top.
+    function mover(layer, name, s) {
+      var base = name.replace(/-\d$/, ''), S = MP.art.STRIPS[name], F = P.foot[base], st = P.still[base];
+      var el = document.createElement('div'), go = document.createElement('div'), fl = document.createElement('div'), bx = document.createElement('div');
+      var m = { el: el, flip: fl, x: 0, y: 0, dir: 1, s: s };
+      el.className = 'an'; go.className = 'anGo'; fl.className = 'anFlip'; bx.className = 'anBox';
+      bx.style.cssText = 'left:' + (-F[0] * s).toFixed(1) + 'px;top:' + (-F[1] * s).toFixed(1) + 'px;transform:scale(' + s.toFixed(3) + ')';
+      if (S) {
+        var box = MP.art.stripEl(name);
+        bx.appendChild(box);
+        m.strip = player(box, S);
+      } else bx.innerHTML = MP.art.pair(name, ' width="' + st[0] + '" height="' + st[1] + '"');
+      fl.appendChild(bx); go.appendChild(fl); el.appendChild(go); layer.appendChild(el);
+      function put(x, y) {
+        m.x = x; m.y = y;
+        go.style.transform = 'translate(' + x.toFixed(1) + 'px,' + y.toFixed(1) + 'px)';
+        el.style.zIndex = Math.round(y);
+      }
+      m.at = function (x, y) { go.style.transition = 'none'; put(x, y); };
+      // glide there in ms (returns the time it takes; with reduced motion it is simply there)
+      m.go = function (x, y, ms, ease) {
+        if (reduced || ms <= 0) { m.at(x, y); return 0; }
+        void go.offsetWidth;
+        go.style.transition = 'transform ' + Math.round(ms) + 'ms ' + (ease || 'linear');
+        put(x, y);
+        return ms;
+      };
+      m.face = function (d) { m.dir = d; fl.style.transform = d < 0 ? 'scaleX(-1)' : ''; };
+      m.on = function (ms) { el.style.transitionDuration = ms + 'ms'; void el.offsetWidth; el.classList.add('on'); };
+      m.off = function (ms) { el.style.transitionDuration = ms + 'ms'; el.classList.remove('on'); };
+      m.remove = function () { if (el.parentNode) el.parentNode.removeChild(el); };
+      return m;
+    }
+    function ready(ms) {
+      var list = ms.map(function (m) { return loaded(m.el); });
+      return Promise.race([Promise.all(list), new Promise(function (r) { setTimeout(r, 2500); })]);
+    }
+
+    // ---- a visit: one kind out, with its animals and waits that can be cut short ----
+    function visit(kind, how) {
+      var v = { kind: kind, how: how, live: true, ms: [], waits: [] };
+      v.sleep = function (ms) {
+        return new Promise(function (res) {
+          if (!v.live) { res(); return; }
+          var w = { res: res };
+          w.t = later(ms, function () { v.waits = v.waits.filter(function (x) { return x !== w; }); res(); });
+          v.waits.push(w);
+        });
+      };
+      v.add = function (layer, name, s) { var m = mover(layer, name, s == null ? 1 : s); v.ms.push(m); return m; };
+      return v;
+    }
+    function drop(v) {
+      v.live = false;
+      for (var i = 0; i < v.ms.length; i++) v.ms[i].remove();
+      v.ms = [];
+      if (out[v.kind] === v) delete out[v.kind];
+    }
+    // it goes now: fades where it is (the juncos flit off) and is taken away
+    function leave(kind, ms) {
+      var v = out[kind];
+      if (!v || !v.live) return;
+      v.live = false;
+      var w = v.waits; v.waits = [];
+      for (var i = 0; i < w.length; i++) { clearTimeout(w[i].t); w[i].res(); }
+      if (v.flee) ms = v.flee();
+      else for (i = 0; i < v.ms.length; i++) v.ms[i].off(ms);
+      setTimeout(function () { drop(v); }, ms + 120);
+    }
+
+    // a ring spreading on the water at (x, y), under whoever made it
+    function ring(v, x, y, s) {
+      if (reduced || !v.live) return;
+      var m = v.add($.pondLife, 'ripples', s);
+      m.at(x, y);
+      m.el.style.zIndex = Math.round(y) - 1;
+      m.strip.show(0);
+      m.on(400);
+      m.strip.play({ from: 0, to: 3, fps: 2.2 }).then(function () {
+        m.off(1300);
+        setTimeout(function () { m.remove(); v.ms = v.ms.filter(function (x) { return x !== m; }); }, 1500);
+      });
+    }
+
+    // ---- swimming ----
+    // Two to four ducks (two or three geese) in a loose line on the open water: they
+    // drift in, stop and dabble, drift on and are gone. Further out they are a little
+    // smaller. Ducks and geese out together keep to different lines, one nearer.
+    function depth(y) { return clamp(0.58 + (y - 600) * 0.0045, 0.55, 1); }
+    async function swim(v) {
+      var z = V().swim, ducks = v.kind === 'ducks', n = ducks ? int(2, 4) : int(2, 3);
+      var other = out[ducks ? 'geese' : 'ducks'], x0 = z[0], x1 = z[1], y = rand(z[2] + 6, z[3]);
+      if (other && other.laneY != null) y = other.laneY > (z[2] + z[3]) / 2 ? rand(z[2], z[2] + 8) : rand(z[3] - 8, z[3]);
+      var k = depth(y), gap = (ducks ? 31 : 46) * k, dir = Math.random() < 0.5 ? 1 : -1;
+      while (n > 1 && x1 - x0 - (n - 1) * gap < 70) n--;
+      var len = (n - 1) * gap, room = x1 - x0 - len, T = Math.min(room, rand(170, 300));
+      var lead = dir > 0 ? x0 + len + rand(0, room - T) : x1 - len - rand(0, room - T);
+      var speed = (ducks ? 10 : 11) * k, birds = [], i;
+      v.laneY = y;
+      for (i = 0; i < n; i++) {
+        var by = i ? clamp(y + rand(-7, 7), z[2], z[3]) : y, m = v.add($.pondLife, v.kind + '-swim', depth(by));
+        // with reduced motion they are simply in the middle of their way
+        m.at(lead - dir * i * gap + (i ? rand(-4, 4) : 0) + (reduced ? dir * T / 2 : 0), by);
+        m.face(dir);
+        m.strip.show(0);
+        birds.push(m);
+      }
+      function glide(d) {
+        var ms = d / speed * 1000;
+        for (var j = 0; j < birds.length; j++) birds[j].go(birds[j].x + dir * d, birds[j].y, ms);
+        return v.sleep(reduced ? 0 : ms);
+      }
+      await ready(birds);
+      if (!v.live) return;
+      for (i = 0; i < n; i++) birds[i].on(2600);
+      var T1 = T * rand(0.4, 0.6);
+      await glide(T1);
+      await dabble(v, birds, secs(9, 20));
+      await glide(T - T1);
+      await dabble(v, birds, secs(6, 15));
+      if (!v.live) return;
+      for (i = 0; i < n; i++) birds[i].off(3000);
+      await v.sleep(3100);
+    }
+    // while they are stopped: one of them dabbles, or lifts its head
+    async function dabble(v, birds, ms) {
+      if (reduced) { await v.sleep(ms); return; }
+      var end = now() + ms;
+      await v.sleep(rand(600, 1800));
+      while (v.live && now() < end) {
+        var m = birds[int(0, birds.length - 1)];
+        if (Math.random() < 0.65) {
+          await m.strip.play({ from: 0, to: 2, fps: 3 });
+          if (v.live && Math.random() < 0.6) ring(v, m.x + m.dir * 10 * m.s, m.y + 1, 0.55 * m.s);
+          await v.sleep(rand(900, 2200));
+          if (!v.live) return;
+          await m.strip.play({ from: 2, to: 0, fps: 3 });
+        } else {
+          m.strip.show(3);
+          await v.sleep(rand(1500, 3500));
+          if (!v.live) return;
+          m.strip.show(0);
+        }
+        await v.sleep(rand(1200, 3500));
+      }
+    }
+
+    // ---- walking on the lawn ----
+    // walk to (x, y) at a steady pace, stepping through frames a..b of the strip; fade
+    // true: it fades away over the last of the way
+    async function stroll(v, m, x, y, speed, a, b, fps, fade) {
+      var d = Math.sqrt((x - m.x) * (x - m.x) + (y - m.y) * (y - m.y));
+      if (reduced || d < 1) { m.at(x, y); return; }
+      if (Math.abs(x - m.x) > 2) m.face(x > m.x ? 1 : -1);
+      m.strip.play({ loop: true, from: a, to: b, fps: fps });
+      var ms = m.go(x, y, d / speed * 1000);
+      if (fade) {
+        await v.sleep(Math.max(0, ms - 1400));
+        if (v.live) m.off(1400);
+        await v.sleep(Math.min(ms, 1400));
+      } else await v.sleep(ms);
+      if (v.live) m.strip.stop(a);
+    }
+    // Two or three ducks (two geese) come up from the bank one after another, graze on
+    // the lawn, and go back down to the water's edge.
+    async function walk(v) {
+      var vw = V(), g = P.graze, ducks = v.kind === 'ducks', n = ducks ? int(2, 3) : 2;
+      var speed = ducks ? 13 : 15, gap = ducks ? 36 : 52, tx = rand(g[0] + (n - 1) * gap, g[1]), birds = [], i;
+      for (i = 0; i < n; i++) {
+        var m = v.add($.pondLife, v.kind, 1);
+        m.tx = tx - i * gap + rand(-6, 6); m.ty = g[2] - (i % 2) * 6 + rand(-2, 2);
+        if (reduced) m.at(m.tx, m.ty); else m.at(vw.bank[0] + rand(-8, 8), vw.bank[1]);
+        m.face(Math.random() < 0.5 ? 1 : -1);
+        m.strip.show(0);
+        birds.push(m);
+      }
+      await ready(birds);
+      if (!v.live) return;
+      var stay = secs(30, 70);
+      await Promise.all(birds.map(async function (m, i) {
+        await v.sleep(i * 2600);
+        if (!v.live) return;
+        m.on(1400);
+        await stroll(v, m, m.tx, m.ty, speed, 0, 1, 4);
+        var end = now() + stay;
+        while (v.live && now() < end) {
+          var r = Math.random();
+          if (r < 0.55 && !reduced) {          // head down to the grass, and lower, and up
+            m.strip.show(2);
+            await v.sleep(rand(400, 900));
+            if (v.live) await m.strip.play({ from: 2, to: 3, fps: 2 });
+            await v.sleep(rand(1200, 3000));
+            if (!v.live) return;
+            m.strip.show(2);
+            await v.sleep(rand(300, 700));
+            if (v.live) m.strip.show(0);
+          } else if (r < 0.85) {               // a few steps along the lawn
+            await stroll(v, m, clamp(m.x + rand(-42, 42), g[0], g[1]), clamp(m.y + rand(-3, 3), g[2] - 8, g[2] + 4), speed, 0, 1, 4);
+          }
+          await v.sleep(rand(900, 3200));
+        }
+        await v.sleep(i * 1800);
+        if (!v.live) return;
+        if (reduced) { m.off(1400); await v.sleep(1500); return; }
+        await stroll(v, m, vw.bank[0] + rand(-8, 8), vw.bank[1], speed, 0, 1, 4, true);
+      }));
+    }
+
+    // ---- the hen ----
+    // Out of the coop's open side, a wander on the grass in front of it with her head
+    // down to peck, and back in. Frames: 0-2 walking, 3 head forward, 4 down, 5 pecking.
+    async function hen(v) {
+      var vw = V(), door = vw.coop[0] + 8, hx = P.henX, y = vw.hen, m = v.add($.pondLife, 'hen', 1);
+      var x = rand(hx[0], hx[1]);
+      m.at(reduced ? x : door, y);
+      m.face(-1);
+      m.strip.show(0);
+      await ready([m]);
+      if (!v.live) return;
+      m.on(1200);
+      await stroll(v, m, x, y + rand(-3, 2), 12, 0, 2, 6);
+      var end = now() + secs(40, 90);
+      while (v.live && now() < end) {
+        var r = Math.random();
+        if (r < 0.6 && !reduced) {
+          await m.strip.play({ from: 3, to: 5, fps: 6 });
+          for (var i = int(1, 4); i > 0 && v.live; i--) {
+            await v.sleep(rand(250, 600));
+            m.strip.show(4);
+            await v.sleep(140);
+            m.strip.show(5);
+          }
+          await v.sleep(rand(300, 900));
+          if (!v.live) return;
+          m.strip.show(3);
+          await v.sleep(220);
+          if (v.live) m.strip.show(0);
+        } else if (r < 0.9) {
+          await stroll(v, m, clamp(m.x + rand(-34, 34), hx[0], hx[1]), y + rand(-3, 2), 12, 0, 2, 6);
+        }
+        await v.sleep(rand(700, 2600));
+      }
+      if (!v.live) return;
+      if (reduced) { m.off(1400); await v.sleep(1500); return; }
+      await stroll(v, m, door, y, 12, 0, 2, 6, true);
+    }
+
+    // ---- the deer and the heron: one painting each, simply there for a while ----
+    async function deer(v) {
+      var p = P.deer, m = v.add($.pondLife, 'deer', 1);
+      m.at(p[0] + rand(-10, 10), p[1] + rand(-4, 2));
+      if (Math.random() < 0.4) m.face(-1);
+      await ready([m]);
+      if (!v.live) return;
+      m.on(4500);
+      await v.sleep(4500 + secs(50, 130));
+      if (!v.live) return;
+      m.off(4500);
+      await v.sleep(4600);
+    }
+    async function heron(v) {
+      var p = V().heron, m = v.add($.pondLife, 'heron', 1);
+      m.at(p[0], p[1]);
+      await ready([m]);
+      if (!v.live) return;
+      m.on(4500);
+      var end = now() + 4500 + secs(80, 200);
+      while (v.live && now() < end) {
+        await v.sleep(rand(9000, 24000) / Math.min(FAST, 3));
+        if (v.live && now() < end) ring(v, m.x + 7, m.y + 1, 0.5);
+      }
+      if (!v.live) return;
+      m.off(4500);
+      await v.sleep(4600);
+    }
+
+    // ---- the juncos ----
+    // Two on the rail (one strip: both up, the left one pecks, both, the right one). They
+    // drop in from the upper right, peck about, and flit off the same way; also at once
+    // when Yeti walks by or the cardinal comes (flee).
+    async function juncos(v) {
+      var p = P.juncos, m = v.add($.railLife, 'juncos', 1), x = p[0] + rand(-10, 10);
+      function railY() { return p[1] + (isDry() ? G.bird.dryDY : 0); }
+      m.strip.show(0);
+      m.at(reduced ? x : x + 90, reduced ? railY() : railY() - 150);
+      v.flee = function () {
+        if (reduced) { m.off(600); return 600; }
+        m.off(300);
+        m.go(m.x + 100, m.y - 160, 420, 'ease-in');
+        return 440;
+      };
+      await ready([m]);
+      if (!v.live) return;
+      m.on(reduced ? 1200 : 300);
+      m.go(x, railY(), 520, 'cubic-bezier(0.2, 0.7, 0.3, 1)');
+      await v.sleep(700);
+      var end = now() + secs(35, 80), f = 0;
+      while (v.live && now() < end) {
+        await v.sleep(rand(500, 2200));
+        if (!v.live) return;
+        if (m.y !== railY()) m.at(x, railY());      // the porch changed under them
+        if (!reduced) {
+          f = f && Math.random() < 0.6 ? 0 : int(0, 3);
+          m.strip.show(f);
+        }
+      }
+      if (!v.live) return;
+      m.strip.show(0);
+      await v.sleep(350);
+      if (v.live) await v.sleep(v.flee());
+    }
+
+    // ---- a leaf ----
+    // One painted leaf comes loose from the autumn branch and rocks its way down behind
+    // the rail (animals.css sways and turns it); it is gone below the porch floor.
+    async function leaf(v) {
+      var m = v.add($.leafFall, 'leaf-' + int(1, 3), rand(0.7, 1));
+      var x = rand(1340, 1760), ms = rand(13000, 17000);
+      m.el.classList.add('leaf');
+      m.flip.style.animationDuration = rand(2.6, 3.6).toFixed(2) + 's';
+      m.at(x, rand(190, 300));
+      await ready([m]);
+      if (!v.live) return;
+      m.on(900);
+      m.go(x - rand(60, 220), 1010, ms);
+      await v.sleep(ms - 500);
+      if (v.live) m.off(400);
+      await v.sleep(500);
+    }
+
+    // animals.css must be there (an old copy of the page would not have it): without
+    // it they would lie loose on the page, so then no one comes
+    var cssOK = false;
+    function styled() {
+      if (!cssOK) cssOK = !!$.pondLife && getComputedStyle($.pondLife).position === 'absolute';
+      return cssOK;
+    }
+
+    var ROUTINE = { swim: swim, walk: walk, hen: hen, deer: deer, heron: heron, juncos: juncos, leaf: leaf };
+
+    // ---- coming out ----
+    // how: 'swim' or 'walk' to ask for one way; left out, the usual way (walking a
+    // quarter of the time when both fit). False when the kind does not fit now. own:
+    // it comes by itself (not asked for), so it does not push anyone off the lawn.
+    function begin(kind, how, own) {
+      var w = ways(kind);
+      if (!w.length || (how && w.indexOf(how) < 0) || !styled()) return false;
+      if (out[kind]) return true;                 // already out
+      how = how || (w.length > 1 && Math.random() < 0.25 ? w[1] : w[0]);
+      var v = visit(kind, how), wait = 0;
+      // the deer and the walkers share the lawn: whoever is there makes way first
+      if (onLawn(kind, how)) {
+        for (var k in out) {
+          if (!onLawn(k, out[k].how)) continue;
+          if (own) { if (w.indexOf('swim') < 0) return false; v.how = how = 'swim'; break; }
+          leave(k, 1500); wait = 1700;
+        }
+      }
+      out[kind] = v;
+      v.sleep(wait).then(function () { return v.live ? ROUTINE[how === 'only' ? kind : how](v) : null; })
+        .catch(function (e) { if (window.console) console.error(e); })
+        .then(function () { if (v.live) drop(v); });
+      return true;
+    }
+    function onLawn(kind, how) { return kind === 'deer' || how === 'walk'; }
+    function pick() {
+      var list = [], total = 0, i, busy = false;
+      for (var o in out) if (onLawn(o, out[o].how)) busy = true;
+      for (i = 0; i < KINDS.length; i++) {
+        var k = KINDS[i], wt = out[k] || !ways(k).length || (busy && k === 'deer') ? 0 : weight(k);
+        if (wt > 0) { list.push([k, wt]); total += wt; }
+      }
+      var r = Math.random() * total;
+      for (i = 0; i < list.length; i++) { r -= list[i][1]; if (r <= 0) return list[i][0]; }
+      return null;
+    }
+    function plan(ms) {
+      clearTimeout(nextT);
+      nextT = later(ms, function () {
+        plan(mins(1, 3));
+        if (quiet || now() < holdUntil) return;
+        var n = 0;
+        for (var k in out) if (k !== 'leaf') n++;
+        if (n >= 2 || (n === 1 && Math.random() > 0.3)) return;   // never busy
+        if (alt <= -6 && Math.random() > 0.15) return;            // the night is quiet
+        k = pick();
+        if (k) begin(k, null, true);
+      });
+    }
+
+    return {
+      start: function () { P = MP.art.POND; },
+      // called on every update: the view wanted, the weather, the sun's height
+      ambient: function (vk, w, a) {
+        var moved = view !== null && vk !== view;
+        view = vk; weather = w; alt = a;
+        if (!started) { started = true; plan(rand(20, 50) * 1000 / FAST); }
+        var key = vk + '|' + w + '|' + (a > 1 ? 'd' : a > -1 ? 't' : 'n') + (yeti.away() ? 'A' : '') + (yeti.walking() ? 'W' : '') + (bird.isHere() ? 'B' : '');
+        if (key === lastKey) return;
+        lastKey = key;
+        // whoever no longer fits goes; when the view changes they all go (each view has
+        // its own shore), and no one comes until the new view has faded in
+        for (var k in out) if (moved || !fits(k, out[k].how)) leave(k, moved ? 1200 : 2000);
+        if (moved) holdUntil = now() + 5000;
+      },
+      list: function () { return KINDS.filter(function (k) { return ways(k).length > 0; }); },
+      show: function (kind, how) { return begin(kind, how); },
+      debug: function (kind, how) { return begin(kind, how); },
+      quiet: function (on) { quiet = !!on; return quiet; },
+      state: function () {
+        var o = {};
+        for (var k in out) o[k] = out[k].how;
+        return { out: o, quiet: quiet, view: view };
+      }
+    };
+  })();
+
   function setLettersVisible(on) { css($.mailLetters, 'opacity', on ? '1' : '0'); }
 
-  MP.scene = { init: init, update: update, yeti: yeti, bird: bird, blue: blue, resetSnow: resetSnow, setLettersVisible: setLettersVisible };
+  MP.scene = { init: init, update: update, yeti: yeti, bird: bird, blue: blue, animals: animals, resetSnow: resetSnow, setLettersVisible: setLettersVisible };
 })();

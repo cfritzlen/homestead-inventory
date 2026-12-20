@@ -3,9 +3,10 @@
   day/night cross-fade, Yeti's breathing and states, the cardinal, Blue the cat and her
   treat dish, the bell, the lantern glow, the flip-book strips, the clouds, the clock and
   weather line, the note bar, the Pollyanna Press ticket, and the panels (voice note,
-  postcard, written note, bell, earlier letters, the paper).
+  postcard, video, written note, bell, earlier letters, the paper).
   All sizes are in stage pixels (1920x1080); the stage is scaled to fit by frame-ui.js.
   Only transform and opacity are animated. No backdrop-filter, no nesting, no :has().
+  body.play-only (near the end) is the kids' play porch: the scene without her things.
 */
 
 .stage {
@@ -131,6 +132,26 @@
 /* with reduced motion nothing walks or steps, but he still comes and goes softly */
 body.reduced #yeti .yItem, body.reduced #farYeti { transition: opacity 1.2s ease !important; }
 
+/* Yeti's biscuit (the kids' play porch; scene.js yeti.biscuit()): tossed in an arc to his
+   mouth as he sits. #yBiscuit goes across, .bFall inside goes up and comes down. */
+#yBiscuit { position: absolute; left: 686px; top: -51px; width: 54px; height: 42px; opacity: 0; pointer-events: none; }
+#yBiscuit .bFall { position: absolute; left: 0; top: 0; width: 54px; height: 42px; }
+#yBiscuit.toss { animation: biscuitAcross 0.78s linear; }
+#yBiscuit.toss .bFall { animation: biscuitFall 0.78s linear; }
+@keyframes biscuitAcross {
+  0% { transform: translateX(460px) scale(1.5); opacity: 0; }
+  10% { opacity: 1; }
+  92% { opacity: 1; }
+  100% { transform: translateX(0) scale(1); opacity: 0; }
+}
+@keyframes biscuitFall {
+  0% { transform: translateY(-150px) rotate(-40deg); animation-timing-function: cubic-bezier(0.2, 0.6, 0.5, 1); }
+  45% { transform: translateY(-300px) rotate(60deg); animation-timing-function: cubic-bezier(0.5, 0, 0.9, 0.5); }
+  100% { transform: translateY(0) rotate(200deg); }
+}
+body.reduced #yBiscuit.toss { animation: biscuitShow 0.9s linear !important; }
+@keyframes biscuitShow { 0%, 100% { opacity: 0; } 20%, 80% { opacity: 1; } }
+
 /* Yeti far off on the lawn, under the porch and the mist */
 #farYeti { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 1.2s ease; }
 #farYeti.on { opacity: 1; }
@@ -250,7 +271,8 @@ body.reduced #yeti .yItem, body.reduced #farYeti { transition: opacity 1.2s ease
 .nb-text { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 56px; white-space: nowrap; flex: 0 1 auto; border-left: 2px solid rgba(201, 163, 90, 0.6); padding-left: 26px; }
 .nb-wave { flex: 1 1 auto; display: flex; align-items: center; height: 60px; min-width: 0; overflow: hidden; margin-right: 18px; }
 .nb-time { font-size: 40px; color: #f1e6cc; flex: 0 0 auto; }
-#noteBar.kind-postcard .nb-wave, #noteBar.kind-note .nb-wave { display: none; }
+#noteBar.kind-postcard .nb-wave, #noteBar.kind-note .nb-wave, #noteBar.kind-video .nb-wave { display: none; }
+#noteBar.kind-video .nb-time { margin-left: auto; }
 
 /* the paper's ticket, bottom right */
 #ticket {
@@ -381,6 +403,50 @@ body.reduced #yeti .yItem, body.reduced #farYeti { transition: opacity 1.2s ease
 .lightbox img { max-width: 1640px; max-height: 960px; border: 12px solid #fffaf0; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
 .lightbox .close { left: auto; right: 40px; }
 
+/* a video: a postcard with a moving picture. The whole picture is the button
+   (frame-ui.js: tap to play, tap to pause); the frame around it is sized by
+   frame-ui.js to the clip's own shape. No flex gaps here: margins instead. */
+.postcard.video-card { left: 180px; right: 180px; top: 26px; bottom: 26px; padding: 40px 60px 36px; }
+.postcard.video-card h2 { margin: 0 0 20px; text-align: center; }
+.vid-area { position: relative; flex: 1 1 auto; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.vid-wait { position: absolute; left: 0; right: 0; top: 50%; margin: -30px 0 0; text-align: center; font-size: 44px; font-style: italic; color: #3b4a3e; }
+.vid-sorry { margin: 0 60px; text-align: center; font-size: 48px; line-height: 1.3; font-style: italic; color: #3b4a3e; }
+.vid-box {
+  position: relative; box-sizing: border-box; width: 100%; height: 100%; overflow: hidden; cursor: pointer;
+  background: #14201a; border: 8px solid #fffaf0; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25);
+  opacity: 0; transition: opacity 0.3s ease;
+}
+.vid-box.sized { opacity: 1; }
+.vid-box video { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; display: block; background: #14201a; }
+.vid-big {
+  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center;
+  min-height: 150px; padding: 0 58px 0 38px; border-radius: 80px; white-space: nowrap;
+  background: #e7cf8e; color: #1d2a20; border: 3px solid #b38f45; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
+  font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 68px; transition: opacity 0.3s ease;
+}
+.vid-big .ic { width: 84px; height: 84px; margin-right: 18px; display: block; flex: 0 0 auto; }
+.vid-big .ic svg { width: 100%; height: 100%; display: block; }
+.vid-box.playing .vid-big { opacity: 0; }
+.vid-time { position: absolute; right: 14px; bottom: 24px; padding: 2px 16px 4px; border-radius: 10px; background: rgba(12, 18, 14, 0.62); color: #f6eedb; font-size: 34px; }
+.vid-line { position: absolute; left: 0; right: 0; bottom: 0; height: 10px; background: rgba(246, 238, 219, 0.28); }
+.vid-line i { display: block; width: 100%; height: 100%; background: #e7cf8e; transform-origin: 0 50%; transform: scaleX(0); }
+.vid-rest { flex: 0 0 auto; display: flex; flex-direction: column; }
+.pc-words.long { font-size: 42px; }
+.video-card .pc-bottom { justify-content: center; margin-top: 22px; }
+.vid-thumbs { display: flex; flex: 0 0 auto; }
+.vid-thumbs .photo { flex: 0 0 132px; width: 132px; height: 112px; border-width: 6px; margin-right: 14px; }
+/* an upright clip: it stands at the left, full height, with the words and buttons beside it */
+.video-card.tall .vid-area { position: absolute; left: 60px; top: 40px; bottom: 36px; width: 580px; }
+.video-card.tall h2 { margin: 30px 0 24px 630px; text-align: left; }
+.video-card.tall .vid-rest { flex: 1 1 auto; margin-left: 630px; }
+.video-card.tall .pc-words { text-align: left; font-size: 60px; margin-top: 0; }
+.video-card.tall .pc-words.long { font-size: 46px; }
+.video-card.tall .pc-bottom { flex-direction: column; align-items: stretch; margin-top: auto; }
+.video-card.tall .pc-bottom .voice-row, .video-card.tall .vid-thumbs { margin-bottom: 22px; }
+.video-card.tall .pc-bottom .actions { flex-direction: column; }
+.video-card.tall .pc-bottom .actions .btn { width: 100%; }
+.video-card.tall .pc-bottom .ready { flex-direction: column; align-items: stretch; }
+
 /* written note */
 .paper {
   position: absolute; left: 300px; right: 300px; top: 46px; bottom: 46px; padding: 70px 80px 50px 120px;
@@ -447,3 +513,38 @@ body.reduced #yeti .yItem, body.reduced #farYeti { transition: opacity 1.2s ease
 
 /* ---------- frame alone in the window (?frame=1 or body.frame-only) ---------- */
 body.reduced .stage *, body.reduced .stage { animation: none !important; transition: none !important; }
+
+/* ---------- the kids' play porch (body.play-only, kids-porch.html; see frame-ui.js) ----------
+   The scene, the clock and the weather line only: nothing of hers to open or send. */
+body.play-only #noteBar, body.play-only #ticket, body.play-only #panels, body.play-only #bell .bellTag, body.play-only #mailLetters { display: none !important; }
+body.play-only #letterbox, body.play-only #wx { pointer-events: none !important; cursor: default; }
+
+/* ---------- the forecast (a tap on the weather line) ---------- */
+#wx { pointer-events: auto; cursor: pointer; padding: 22px 26px; margin: -22px -26px; }
+.letters.forecast { left: 110px; right: 110px; padding: 44px 50px; }
+.fc-tabs { display: flex; justify-content: center; margin: 22px 0 30px; }
+.fc-tab {
+  min-height: 104px; padding: 0 56px; margin: 0 12px; border-radius: 52px; border: 3px solid #1f3a2b; background: transparent;
+  color: #1f3a2b; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 50px; cursor: pointer;
+}
+.fc-tab.on { background: #1f3a2b; color: #f6eedb; }
+.fc-row { display: flex; flex: 1 1 auto; min-height: 0; }
+.fc-card {
+  flex: 1 1 0; min-width: 0; margin: 0 9px; padding: 22px 8px 18px; border-radius: 16px; background: #1f3a2b; color: #f6eedb;
+  display: flex; flex-direction: column; align-items: center; text-align: center;
+}
+.fc-top { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 42px; line-height: 1.05; }
+.fc-sub { font-size: 28px; opacity: 0.8; margin-top: 4px; }
+.fc-icon { margin: 22px 0 10px; }
+.fc-icon svg { width: 104px; height: 104px; display: block; }
+.fc-temp { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 64px; line-height: 1; }
+.fc-temp span { font-size: 40px; font-weight: 600; opacity: 0.75; }
+.fc-word { font-size: 32px; margin-top: 14px; }
+.fc-wet { font-size: 27px; margin-top: 8px; color: #f1cf6f; min-height: 34px; }
+.fc-row.big .fc-card { margin: 0 16px; padding-top: 34px; }
+.fc-row.big .fc-top { font-size: 54px; }
+.fc-row.big .fc-icon svg { width: 170px; height: 170px; }
+.fc-row.big .fc-temp { font-size: 110px; }
+.fc-row.big .fc-word { font-size: 44px; }
+.fc-row.big .fc-wet { font-size: 36px; }
+.fc-foot { text-align: center; font-size: 30px; font-style: italic; color: #3b4a3e; margin: 16px 0 0; }

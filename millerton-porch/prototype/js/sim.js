@@ -2,7 +2,7 @@
   sim.js — PROTOTYPE HOST, the simulator strip. Not part of the frame or the phone.
   Holds: the time-of-day slider and "run the day", quick times (dawn, noon, dusk...),
   season, weather, the temperature readout, computed sunrise and sunset for Millerton,
-  "Use the real time and date", the three sample sends, Reset, the narrow-screen tabs,
+  "Use the real time and date", the sample sends (voice, postcard, note, two videos), Reset, the narrow-screen tabs,
   the Full screen button, and ?frame=1 (frame alone, filling the window).
   Talks to the frame only through window.Porch.setConditions / getConditions.
   Weather here is chosen by hand. In the real build, Open-Meteo goes here:
@@ -82,7 +82,8 @@
       '<div class="sim-box"><div class="sim-label">Weather</div><div class="sim-row wrap">' + weathers + '</div></div>' +
       '<div class="sim-box"><div class="sim-label">Send a sample from Ellie or Sam</div><div class="sim-row wrap">' +
       '<button type="button" data-sample="voice">Sample voice note</button><button type="button" data-sample="postcard">Sample postcard</button>' +
-      '<button type="button" data-sample="note">Sample written note</button></div>' +
+      '<button type="button" data-sample="note">Sample written note</button>' +
+      '<button type="button" data-sample="video">Sample video</button><button type="button" data-sample="videoTall">Sample upright video</button></div>' +
       '<div class="sim-row"><button type="button" data-act="reset" class="quiet">Reset everything</button></div></div>' +
       '</div>';
     el.querySelector('#simSlider').addEventListener('input', function (e) {

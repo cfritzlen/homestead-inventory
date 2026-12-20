@@ -5,7 +5,9 @@
   (made here, right after the svg): painted clouds drifting in the sky, the view of the
   hillside and pond for each season, the season's branch, the timber porch (snowy or dry),
   the bell, the blanket, Yeti, the cardinal, Blue's treat dish, the coop and the chairs by
-  the pond, mist, the evening wash and the lantern glow; and Blue the cat's own layer
+  the pond, the pond's animals (empty layers that scene.js fills: #pondLife on the water
+  and the lawn, #leafFall for a falling leaf, #railLife on the porch rail), mist, the
+  evening wash and the lantern glow; and Blue the cat's own layer
   (<div id="blue">, over the on-screen buttons, since she walks along the very front of
   the porch). Also the table of flip-book strips (STRIPS) and
   the strip box (stripEl) that scene.js plays. Every painting comes as a day and a night image
@@ -114,7 +116,17 @@
     'cardinal-hop':        { n: 3, fw: 218, fh: 224, g: 'bird', x: -95, y: -187 },
     'blue-walk':           { n: 6, fw: 317, fh: 213, g: 'blue' },  // one stride a cycle, facing right
     // sitting side-on, three-quarter, facing the viewer; head lowered, head down to eat
-    'blue-sit':            { n: 5, fw: 317, fh: 213, g: 'blue' }
+    'blue-sit':            { n: 5, fw: 317, fh: 213, g: 'blue' },
+    // The pond's animals, stored at the size they are shown at on the lawn (see POND).
+    // On land: two walking poses, then head down to graze and lower still. Swimming:
+    // afloat, head lowered, dabbling, head up.
+    'ducks':               { n: 4, fw: 38, fh: 35, g: 'pond' },
+    'ducks-swim':          { n: 4, fw: 38, fh: 35, g: 'pond' },
+    'geese':               { n: 4, fw: 56, fh: 52, g: 'pond' },
+    'geese-swim':          { n: 4, fw: 56, fh: 52, g: 'pond' },
+    'hen':                 { n: 6, fw: 30, fh: 30, g: 'pond' },    // walk 0-2; head forward, down, pecking
+    'juncos':              { n: 4, fw: 131, fh: 78, g: 'rail' },   // two birds: both up, left pecks, both, right
+    'ripples':             { n: 4, fw: 80, fh: 40, g: 'pond' }     // a ring spreading on the water
   };
   // the far Yeti: shown at 0.42, his feet are at (66, 92) in the 136x100 frame
   var FAR = { s: 0.42, footX: 66, footY: 92 };
@@ -149,13 +161,41 @@
   // far: where Yeti is seen on his patrol: [x where he comes into sight, x where he sits,
   // y of his feet], on the lawn between the letterbox post and the coop, in front of the
   // pond's edge and above the porch rail.
+  // For the pond's animals: swim = open water right of the dock (Yeti's head hides the
+  // water to the left), clear of the shore, the ice and the lily pads [x0, x1, y0, y1 of
+  // the waterline], or null when the pond is iced over; bank = where ducks and geese
+  // come up onto the lawn [x, y]; heron = where the heron stands at the water's edge
+  // [x, y] in the views it comes in; hen = y of the hen's feet on the grass in front of
+  // the coop.
   var VIEWS = {
-    'winter':    { coop: [1546, 706, 1], shore: [836, 714, 1], far: [1515, 1330, 722] },
-    'thaw':      { coop: [1556, 728, 1], shore: [836, 734, 1], far: [1525, 1330, 727] },
-    'spring':    { coop: [1550, 716, 1], shore: [836, 728, 1], far: [1520, 1330, 724] },
-    'summer':    { coop: [1556, 722, 1], shore: [836, 732, 1], far: [1525, 1330, 725] },
-    'autumn':    { coop: [1548, 712, 1], shore: [836, 720, 1], far: [1515, 1330, 723] },
-    'late-fall': { coop: [1552, 724, 1], shore: [836, 732, 1], far: [1520, 1330, 726] }
+    'winter':    { coop: [1546, 706, 1], shore: [836, 714, 1], far: [1515, 1330, 722],
+      swim: null, bank: [1240, 690], heron: null, hen: 716 },
+    'thaw':      { coop: [1556, 728, 1], shore: [836, 734, 1], far: [1525, 1330, 727],
+      swim: [1020, 1370, 602, 640], bank: [1240, 700], heron: null, hen: 736 },
+    'spring':    { coop: [1550, 716, 1], shore: [836, 728, 1], far: [1520, 1330, 724],
+      swim: [1020, 1470, 600, 638], bank: [1240, 682], heron: [1425, 679], hen: 726 },
+    'summer':    { coop: [1556, 722, 1], shore: [836, 732, 1], far: [1525, 1330, 725],
+      swim: [1020, 1520, 612, 652], bank: [1240, 700], heron: [1425, 689], hen: 732 },
+    'autumn':    { coop: [1548, 712, 1], shore: [836, 720, 1], far: [1515, 1330, 723],
+      swim: [1020, 1490, 602, 634], bank: [1240, 681], heron: [1425, 673], hen: 722 },
+    'late-fall': { coop: [1552, 724, 1], shore: [836, 732, 1], far: [1520, 1330, 726],
+      swim: [1020, 1500, 602, 646], bank: [1240, 690], heron: null, hen: 734 }
+  };
+
+  // The pond's animals (scene.js moves them). foot: the point under each animal in its
+  // stored frame (swimmers: on the waterline; ripples: the middle of the ring). still:
+  // the single paintings, [width, height]. Places that are the same in every view:
+  // graze = the stretch of lawn where ducks and geese walk [x0, x1, y of their feet];
+  // deer = where the deer stand; henX = how far from the coop the hen wanders; juncos =
+  // where they sit on the rail, at its right end past the coop [x, y on the snowy rail]
+  // (the dry rail is lower by GEO.bird.dryDY). Everything on land is on the lawn between
+  // the letterbox post and the coop: Yeti on his blanket hides the lawn to the left.
+  // Places that differ are in VIEWS below (swim, bank, heron, hen).
+  var POND = {
+    foot: { 'ducks': [19, 33], 'ducks-swim': [19, 30], 'geese': [28, 49], 'geese-swim': [28, 44], 'hen': [15, 28],
+      'juncos': [65, 73], 'ripples': [40, 20], 'deer': [50, 79], 'heron': [11, 48], 'leaf': [20, 22] },
+    still: { 'deer': [100, 82], 'heron': [29, 50], 'leaf': [40, 44] },
+    graze: [1250, 1400, 722], deer: [1310, 724], henX: [1468, 1540], juncos: [1752, 744]
   };
 
   function placed(cls, name, p) {
@@ -231,6 +271,8 @@
     return '' +
       clouds() +
       '<div id="views"></div>' +
+      // the pond's animals, on the water and the lawn (scene.js fills this)
+      '<div id="pondLife"></div>' +
       // Yeti far off on the lawn during his patrol (scene.js places and moves him)
       '<div id="farYeti"><div id="fWalk"><div id="fFlip"><div id="fScale" style="left:' + (-FAR.footX * FAR.s) + 'px;top:' + (-FAR.footY * FAR.s) + 'px;transform:scale(' + FAR.s + ')"></div></div></div></div>' +
       '<div id="mist">' +
@@ -239,12 +281,16 @@
       '<div class="mistband m3" style="top:560px;height:150px;opacity:0.8"></div></div>' +
       // the season's branch (scene.js adds it, see branchEl)
       '<div id="branches"></div>' +
+      // a leaf falling from the autumn branch, behind the porch
+      '<div id="leafFall"></div>' +
       // the snowy porch and the dry one, painted to the same outline; scene.js shows one
       // (fading the new one in over the old). Their night paintings have the lantern lit.
       '<div id="porchArt" class="full">' +
       '<div class="porchL full on" data-porch="snow">' + pair('porch-snow') + '</div>' +
       '<div class="porchL full" data-porch="dry">' + pair('porch') + '</div></div>' +
       '<div id="lanternLit"></div>' +
+      // the juncos on the rail
+      '<div id="railLife"></div>' +
       '<div id="bell" class="hot" role="button" aria-label="Send a cardinal" style="left:' + GEO.bell.left + 'px;top:' + GEO.bell.top + 'px;width:' + GEO.bell.w + 'px;height:' + GEO.bell.h + 'px">' +
       '<div class="bellSwing" style="transform-origin:' + GEO.bell.pivotX + 'px 0">' +
       '<div class="bellL bSnow">' + pair('bell-snow') + '</div><div class="bellL bDry">' + pair('bell') + '</div>' +
@@ -385,5 +431,5 @@
 
   MP.art = { buildScene: buildScene, icons: icons, rng: rng, viewEl: viewEl, VIEWS: VIEWS, GEO: GEO, pair: pair, solo: solo,
     branchEl: branchEl, BRANCH_FOR: BRANCH_FOR,
-    STRIPS: STRIPS, STAND: STAND, FAR: FAR, BLUE: BLUE, DISH: DISH, stripEl: stripEl, base: ART };
+    STRIPS: STRIPS, STAND: STAND, FAR: FAR, BLUE: BLUE, DISH: DISH, POND: POND, stripEl: stripEl, base: ART };
 })();
