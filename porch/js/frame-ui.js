@@ -653,7 +653,7 @@
     reset: function () {
       closePanels(); hideBar(); clearTimeout(flow.linger);
       flow = { state: 'idle', msg: null, queue: [], linger: null };
-      S.bird.clearRail(); document.getElementById('cardinal').setAttribute('opacity', '0');
+      S.bird.clearRail(); S.bird.hide();
       S.yeti.release(); ticket.classList.remove('read');
     },
     fit: fit,

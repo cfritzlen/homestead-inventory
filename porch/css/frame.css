@@ -1,6 +1,7 @@
 /*
-  frame.css — FRAME. Everything inside the 1920x1080 stage: season colours for the scene,
-  Yeti's poses and breathing, the cardinal's wings, the clock and weather line, the note
+  frame.css — FRAME. Everything inside the 1920x1080 stage: the painted layers and their
+  day/night cross-fade, Yeti's breathing and states, the cardinal, the bell, the lantern
+  glow, the clouds, the clock and weather line, the note
   bar, the Pollyanna Press ticket, and the panels (voice note, postcard, written note,
   bell, earlier letters, the paper).
   All sizes are in stage pixels (1920x1080); the stage is scaled to fit by frame-ui.js.
@@ -12,118 +13,124 @@
   transform-origin: 0 0; overflow: hidden; background: #0b1428;
   font-family: 'EB Garamond', Georgia, 'Times New Roman', serif; color: #1f2a22;
   -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent;
-  --snow-thin: 0; --snow-thick: 0;
 }
 #scene { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; display: block; }
 #fx { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; }
 #flash { position: absolute; inset: 0; left: 0; top: 0; width: 1920px; height: 1080px; background: #eef2ff; opacity: 0; pointer-events: none; transition: opacity 0.16s ease; }
 .stage.paused *, .stage.paused { animation-play-state: paused !important; }
 
-/* ---------- scene: shared colours ---------- */
-#scene .trunk { fill: #3b2d24; }
-#scene .bare { stroke: #4a3a30; fill: none; display: none; stroke-linecap: round; }
-#scene .ever { fill: #23412f; }
-#scene .everSnow { fill: #f4f7fa; display: none; }
-#scene .hedge { fill: #2e4a2a; }
-#scene .fence { stroke: #6b5442; stroke-width: 1.6; fill: none; }
-#scene .barnWall { fill: #9c2a22; }
-#scene .barnRoof { fill: #3f3a36; }
-#scene .silo { fill: #b9b2a2; }
-#scene .siloTop { fill: #7d7a72; }
-#scene .houseWall { fill: #efe9dc; }
-#scene .houseWall2 { fill: #d9cdb4; }
-#scene .roof { fill: #4b4440; }
-#scene .chimney { fill: #6b4a3a; }
-#scene .win { fill: #6c6a62; transition: fill 2s; }
-.stage.dark #scene .win { fill: #ffd27a; }
-#scene .tagText { font-family: 'EB Garamond', Georgia, serif; font-size: 25px; font-weight: 600; fill: #2b2116; }
-#scene .plateText { font-family: 'Cormorant Garamond', Georgia, serif; font-size: 22px; font-weight: 700; letter-spacing: 2px; fill: #2f2010; }
-#scene .yStroke { stroke: #cbbca3; stroke-width: 2.2; fill: none; opacity: 0.55; stroke-linecap: round; }
-#scene .snowThin, #scene .snowThin path { fill: #f7f9fc; }
-#scene .snowThin { opacity: var(--snow-thin); }
-#scene .snowThick { fill: #f4f7fb; opacity: var(--snow-thick); }
-#scene .hot { cursor: pointer; }
-/* flat copies that carry the light of the hour (see tintCopy in art.js) */
-#scene .tintCopy { color: var(--tint, #0a1636); opacity: var(--tint-op, 0); }
-#scene .tintCopy * { fill: currentColor !important; stroke: none !important; }
-#scene .tintCopy .snowThin { opacity: var(--snow-thin); }
-#scene .tintCopy .snowThick { opacity: var(--snow-thick); }
+/* ---------- the sky (svg) ---------- */
 #scene #constellation { transition: opacity 6s ease; }
-#scene #mailLetters { transition: opacity 0.6s; }
-#scene #railEnvelope { transition: opacity 0.5s; }
+#scene.loading, #art.loading { opacity: 0; }
+#scene, #art { transition: opacity 0.8s ease; }
 
-/* ---------- winter ---------- */
-.s-winter #scene .ridge4 { fill: #b7c3d4; }
-.s-winter #scene .ridge3 { fill: #9eaec4; }
-.s-winter #scene .ridge2 { fill: #6f7f8f; }
-.s-winter #scene .field1 { fill: #e8eef4; }
-.s-winter #scene .field2 { fill: #f2f5f9; }
-.s-winter #scene .field3 { fill: #dde5ee; }
-.s-winter #scene .near { fill: #e4ebf2; }
-.s-winter #scene .hedge { fill: #5a5650; }
-.s-winter #scene .crown { display: none; }
-.s-winter #scene .bare { display: inline; }
-.s-winter #scene .everSnow { display: inline; }
-.s-winter #scene .ever { fill: #2a4236; }
-.s-winter #scene .roof { fill: #e9eef3; }
-.s-winter #scene .barnRoof { fill: #e9eef3; }
-.s-winter #scene .siloTop { fill: #eef2f6; }
-.s-winter #scene #branch .leaves, .s-winter #scene #branch .buds { display: none; }
+/* ---------- the paintings (html layers over the sky, see art.js) ---------- */
+#art { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; pointer-events: none; --night: 0; }
+#art .full, #art .view { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+#art .piece { position: absolute; transform-origin: 50% 100%; }
+#art img { display: block; -webkit-user-drag: none; }
+#art .full img { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; }
+#art .piece .pn, #art .cImg .pn, #art .yPoseImg .pn, #bell .pn { position: absolute; left: 0; top: 0; }
+/* day and night: the night painting lies on top and follows --night (set by scene.js) */
+#art .pn { opacity: var(--night); }
+#art[data-tod="day"] .pn { display: none; }
+#art[data-tod="night"] .pd { visibility: hidden; }
+#art .hot { pointer-events: auto; cursor: pointer; }
 
-/* ---------- spring ---------- */
-.s-spring #scene .ridge4 { fill: #a9bccb; }
-.s-spring #scene .ridge3 { fill: #8ea98f; }
-.s-spring #scene .ridge2 { fill: #5f8452; }
-.s-spring #scene .field1 { fill: #9fc265; }
-.s-spring #scene .field2 { fill: #b6d27a; }
-.s-spring #scene .field3 { fill: #8a6d4a; }
-.s-spring #scene .near { fill: #94bd5e; }
-.s-spring #scene .crown1 { fill: #a8cf73; }
-.s-spring #scene .crown2 { fill: #f2dde3; }
-.s-spring #scene .crown3 { fill: #c3dc8a; }
-.s-spring #scene .hedge { fill: #5f8a43; }
-.s-spring #scene #branch .leaves { display: none; }
-.s-spring #scene .budLeaf { fill: #9cc35c; }
-.s-spring #scene .blossom { fill: #b8343a; }
+/* the season's view; a new one fades in over the old */
+#art .view { opacity: 0; transition: opacity 2.5s ease; }
+#art .view.on { opacity: 1; }
+#art .view.instant { transition: none; }
 
-/* ---------- summer ---------- */
-.s-summer #scene .ridge4 { fill: #9fb3c2; }
-.s-summer #scene .ridge3 { fill: #6f8f76; }
-.s-summer #scene .ridge2 { fill: #3f6a3a; }
-.s-summer #scene .field1 { fill: #6f9a3e; }
-.s-summer #scene .field2 { fill: #8eae4a; }
-.s-summer #scene .field3 { fill: #cdb766; }
-.s-summer #scene .near { fill: #5f8f36; }
-.s-summer #scene .crown1 { fill: #3f6f2e; }
-.s-summer #scene .crown2 { fill: #4f7d33; }
-.s-summer #scene .crown3 { fill: #36612a; }
-.s-summer #scene .hedge { fill: #2f5427; }
-.s-summer #scene #branch .buds { display: none; }
-.s-summer #scene .leafA { fill: #3f6b2a; }
-.s-summer #scene .leafB { fill: #4f7d33; }
-.s-summer #scene .leafC { fill: #5e8c3a; }
+/* mist over the pond, under the porch */
+#mist { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0; overflow: hidden; transition: opacity 3s; }
+#mist .mistband {
+  position: absolute; left: -300px; width: 2520px;
+  background: linear-gradient(to bottom, rgba(238, 241, 242, 0) 0%, rgba(238, 241, 242, 0.85) 50%, rgba(238, 241, 242, 0) 100%);
+  animation: mistdrift 70s ease-in-out infinite alternate;
+}
+#mist .m2 { animation-duration: 90s; animation-delay: -30s; }
+#mist .m3 { animation-duration: 110s; animation-delay: -60s; }
+@keyframes mistdrift { from { transform: translateX(-160px); } to { transform: translateX(160px); } }
 
-/* ---------- autumn ---------- */
-.s-autumn #scene .ridge4 { fill: #a9a9b8; }
-.s-autumn #scene .ridge3 { fill: #9a7f74; }
-.s-autumn #scene .ridge2 { fill: #8a5a34; }
-.s-autumn #scene .field1 { fill: #b49a55; }
-.s-autumn #scene .field2 { fill: #c9a85a; }
-.s-autumn #scene .field3 { fill: #8e6a42; }
-.s-autumn #scene .near { fill: #a08c4c; }
-.s-autumn #scene .crown1 { fill: #c0422a; }
-.s-autumn #scene .crown2 { fill: #d9822b; }
-.s-autumn #scene .crown3 { fill: #e2b23a; }
-.s-autumn #scene .hedge { fill: #7a4a2a; }
-.s-autumn #scene #branch .buds { display: none; }
-.s-autumn #scene .leafA { fill: #b8321e; }
-.s-autumn #scene .leafB { fill: #d9622b; }
-.s-autumn #scene .leafC { fill: #e39a2d; }
+/* the lantern: warm light in the glass, and its glow on the porch */
+#lanternLit {
+  position: absolute; left: 126px; top: 216px; width: 140px; height: 160px; opacity: 0; transition: opacity 3s;
+  background: radial-gradient(closest-side, rgba(255, 226, 150, 0.95) 0%, rgba(250, 190, 90, 0.75) 45%, rgba(246, 166, 64, 0) 100%);
+}
+#lampGlowG { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0; transition: opacity 3s; }
+#lampGlowG .lampFlicker {
+  position: absolute; left: -104px; top: -14px; width: 600px; height: 600px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 207, 115, 0.55) 0%, rgba(246, 166, 64, 0.2) 35%, rgba(246, 166, 64, 0) 100%);
+  animation: flicker 3.1s ease-in-out infinite alternate;
+}
+#lampGlowG .lampSpill {
+  position: absolute; left: -200px; top: 260px; width: 1200px; height: 840px; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255, 207, 115, 0.2) 0%, rgba(246, 166, 64, 0.08) 45%, rgba(246, 166, 64, 0) 100%);
+}
+@keyframes flicker { 0% { opacity: 0.86; } 40% { opacity: 1; } 70% { opacity: 0.9; } 100% { opacity: 0.97; } }
+
+/* the bell, cut from the porch painting so it can ring; tap it to send a cardinal */
+#bell { position: absolute; }
+#bell .bellSwing { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+#bell .bellSwing.ring { animation: ring 0.9s ease-out; }
+@keyframes ring { 0% { transform: rotate(0); } 20% { transform: rotate(7deg); } 45% { transform: rotate(-5deg); } 70% { transform: rotate(3deg); } 100% { transform: rotate(0); } }
+#bell .bellTag {
+  position: absolute; left: 4px; top: 296px; padding: 6px 14px 7px; background: #f3ead4; border: 1.5px solid #b9a274; border-radius: 6px;
+  transform: rotate(-3deg); box-shadow: 0 3px 6px rgba(0, 0, 0, 0.3);
+  font-family: 'EB Garamond', Georgia, serif; font-size: 24px; font-weight: 600; color: #2b2116; white-space: nowrap;
+}
+#bell .bellTag::before { content: ''; position: absolute; left: 50%; top: -12px; width: 2px; height: 12px; background: #7a5a3a; }
+#bell .bellTag i { position: absolute; left: 0; top: 0; right: 0; bottom: 0; border-radius: 6px; background: #141c3a; opacity: calc(var(--night) * 0.62); }
+
+/* the letterbox on the post (part of the porch painting): a tap target, and letters peek out */
+#letterbox { position: absolute; left: 1062px; top: 650px; width: 156px; height: 340px; }
+#mailLetters { position: absolute; left: 34px; top: 92px; width: 90px; height: 40px; opacity: 0; transition: opacity 0.6s; }
+#mailLetters svg { position: absolute; }
+#mailLetters svg:first-child { left: 6px; top: 2px; transform: rotate(-9deg); }
+#mailLetters svg:last-child { left: 36px; top: 4px; transform: rotate(7deg); }
+#art svg .en { opacity: var(--night); }
+
+/* ---------- Yeti (one painting; states are shown by transforms until poses are painted) ---------- */
+#yeti { position: absolute; }
+#yPose, #yBreath { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+#yPose { transform-origin: 55% 100%; transition: transform 1.6s cubic-bezier(.45, .05, .3, 1); }
+#yBreath { transform-origin: 50% 100%; animation: breathe 4.4s ease-in-out infinite; will-change: transform; }
+#yeti .yPoseImg { position: absolute; left: 0; top: 0; opacity: 0; }
+#yeti .yPoseImg.on { opacity: 1; }
+@keyframes breathe { 0%, 100% { transform: scale(1, 1); } 45% { transform: scale(1.004, 1.013); } }
+#yeti.y-asleep #yBreath { animation-duration: 6.4s; }
+#yeti.y-asleep #yPose { transform: translateY(5px) scale(1.004, 0.986); transition-duration: 3.2s; }
+#yeti.y-resting #yPose { transform: none; }
+#yeti.y-alert #yPose { transform: translateY(-7px) skewX(-1.6deg) scale(1, 1.012); transition-duration: 0.45s; transition-timing-function: cubic-bezier(.2, .8, .3, 1.15); }
+#yeti.y-watching #yPose { transform: translateY(-2px) skewX(-0.6deg); transition-duration: 1.8s; }
+#yeti.y-farewell #yPose { animation: farewell 2.6s ease-in-out forwards; }
+@keyframes farewell {
+  0% { transform: translateY(-2px) skewX(-0.6deg); }
+  25% { transform: translateY(-8px) skewX(-1.8deg) scale(1, 1.014); }
+  100% { transform: translateY(-1px) skewX(-0.3deg); }
+}
+
+/* ---------- the cardinal (one painting; he tilts and bobs in flight, see scene.js) ---------- */
+#cardinal { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; visibility: hidden; transform: translate(2100px, 200px); will-change: transform; }
+#cardinal .cHit { position: absolute; left: -70px; top: -170px; width: 220px; height: 200px; }
+#cBird { position: absolute; left: 0; top: 0; }
+#cBird .cImg { position: absolute; }
+#cCarry { position: absolute; opacity: 0; transform: rotate(-12deg); }
+#cBird.perched { animation: perch 5.5s ease-in-out infinite; }
+#cBird.landing { animation: settle 0.7s ease-out; }
+@keyframes perch { 0%, 70%, 100% { transform: rotate(0); } 76% { transform: rotate(-4deg) translateY(-1px); } 84% { transform: rotate(2deg); } }
+@keyframes settle { 0% { transform: translateY(-6px) rotate(-6deg); } 60% { transform: translateY(1px) rotate(1deg); } 100% { transform: none; } }
+#railEnvelope { position: absolute; opacity: 0; transform: rotate(-6deg); transition: opacity 0.5s; }
+
+/* the dawn and dusk wash, and grey weather (colour and opacity set by scene.js) */
+#wash { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; opacity: 0; background: #c8643a; }
 
 /* ---------- clouds by weather ---------- */
 #scene .cloud { opacity: 0; transition: opacity 4s ease; }
-.w-clear #scene .cl-a { opacity: 0.55; }
-.w-partly #scene .cl-a, .w-partly #scene .cl-b, .w-partly #scene .cl-c, .w-partly #scene .cl-e, .w-partly #scene .cl-g { opacity: 0.95; }
+.night #scene .cloud { opacity: 0 !important; } /* soft puffs read as grey blobs against a night sky; the overcast deck still shows */
+.w-clear #scene .cl-a { opacity: 0.45; }
+.w-partly #scene .cl-a, .w-partly #scene .cl-b, .w-partly #scene .cl-c, .w-partly #scene .cl-e, .w-partly #scene .cl-g { opacity: 0.8; }
 .w-overcast #scene .cloud, .w-rain #scene .cloud, .w-storm #scene .cloud, .w-snow #scene .cloud, .w-mist #scene .cloud { opacity: 0.9; }
 #scene .drift { animation: drift 240s linear infinite; }
 #scene .d0 { animation-duration: 260s; animation-delay: -40s; }
@@ -135,81 +142,25 @@
 #scene .d6 { animation-duration: 300s; animation-delay: -150s; }
 @keyframes drift { from { transform: translateX(-420px); } to { transform: translateX(2340px); } }
 
-#scene .mistband { animation: mistdrift 70s ease-in-out infinite alternate; }
-#scene .m2 { animation-duration: 90s; animation-delay: -30s; }
-#scene .m3 { animation-duration: 110s; animation-delay: -60s; }
-@keyframes mistdrift { from { transform: translateX(-160px); } to { transform: translateX(160px); } }
-
 #scene .twinkle { animation: twinkle 3.8s ease-in-out infinite alternate; }
 #scene .tw1 { animation-duration: 5.1s; animation-delay: -2s; }
 #scene .tw2 { animation-duration: 6.3s; animation-delay: -4s; }
 @keyframes twinkle { from { opacity: 0.25; } to { opacity: 1; } }
 
-#scene .sway { transform-origin: 1960px 150px; animation: sway 9s ease-in-out infinite alternate; }
-@keyframes sway { from { transform: rotate(-0.6deg); } to { transform: rotate(0.7deg); } }
-
-#scene .lampFlicker { animation: flicker 3.1s ease-in-out infinite alternate; }
-#scene .flame { transform-box: fill-box; transform-origin: 50% 100%; animation: flame 1.7s ease-in-out infinite alternate; }
-@keyframes flicker { 0% { opacity: 0.86; } 40% { opacity: 1; } 70% { opacity: 0.9; } 100% { opacity: 0.97; } }
-@keyframes flame { from { transform: scale(1, 1); } to { transform: scale(0.9, 1.08); } }
-#scene #lampGlowG, #scene #lanternDark { transition: opacity 3s; }
-
-#scene .bellSwing { transform-origin: 790px 150px; }
-#scene .bellSwing.ring { animation: ring 0.9s ease-out; }
-@keyframes ring { 0% { transform: rotate(0); } 20% { transform: rotate(9deg); } 45% { transform: rotate(-7deg); } 70% { transform: rotate(4deg); } 100% { transform: rotate(0); } }
-
-/* ---------- Yeti ---------- */
-#yBody { transform-origin: 420px 950px; animation: breathe 4.4s ease-in-out infinite; }
-#yHeadBreath { animation: headbreathe 4.4s ease-in-out infinite; }
-@keyframes breathe { 0%, 100% { transform: scale(1, 1); } 45% { transform: scale(1.006, 1.022); } }
-@keyframes headbreathe { 0%, 100% { transform: translateY(0); } 45% { transform: translateY(-4px); } }
-.y-asleep #yBody { animation-duration: 6.4s; }
-.y-asleep #yHeadBreath { animation-duration: 6.4s; }
-
-#yHead { transform-origin: 540px 600px; transition: transform 1.6s cubic-bezier(.45, .05, .3, 1); }
-.y-asleep #yHead { transform: translate(-6px, 246px) rotate(9deg); transition-duration: 3.2s; }
-.y-resting #yHead { transform: none; }
-.y-resting.lookup #yHead { transform: rotate(-7deg); transition-duration: 2.6s; }
-.y-alert #yHead { transform: translate(4px, -10px) rotate(-10deg); transition-duration: 1.1s; }
-.y-watching #yHead { transform: translate(2px, -4px) rotate(-2deg); }
-.y-farewell #yHead { transform: translate(8px, -6px) rotate(-10deg); transition-duration: 1.4s; }
-
-#yEar { transform-origin: 584px 384px; transition: transform 0.9s ease; }
-.y-alert #yEar, .y-farewell #yEar { transform: rotate(-9deg) translate(6px, -6px); }
-.y-asleep #yEar { transform: rotate(4deg); }
-.flick #yEar { animation: flick 0.8s ease; }
-@keyframes flick { 0% { transform: rotate(0); } 30% { transform: rotate(-12deg) translate(3px, -3px); } 60% { transform: rotate(2deg); } 100% { transform: rotate(0); } }
-
-#yEyeOpen, #yEyeShut { transition: opacity 0.9s; }
-.y-asleep #yEyeOpen { opacity: 0; }
-.y-asleep #yEyeShut { opacity: 1; }
-#yeti .yLid { transform-box: fill-box; transform-origin: 50% 50%; transition: transform 0.08s; }
-.blink .yLid { transform: scaleY(0.1); }
-
-/* ---------- the cardinal ---------- */
-#cBird .cWingNear, #cBird .cWingFar { opacity: 0; transform-box: fill-box; transform-origin: 10% 95%; }
-#cBird.flying .cWingNear, #cBird.flying .cWingFar { opacity: 1; animation: flap 0.24s ease-in-out infinite alternate; }
-#cBird.flying .cWingFar { animation-delay: -0.06s; }
-#cBird.flying .cWingFold { opacity: 0; }
-#cBird.flying .cLegs { opacity: 0; }
-@keyframes flap { from { transform: rotate(-8deg) scaleY(1); } to { transform: rotate(38deg) scaleY(0.45); } }
-#cBird.perched { transform-origin: 0 0; animation: perch 5.5s ease-in-out infinite; }
-#cBird.landing { animation: settle 0.7s ease-out; }
-@keyframes perch { 0%, 70%, 100% { transform: rotate(0); } 76% { transform: rotate(-4deg) translateY(-1px); } 84% { transform: rotate(2deg); } }
-@keyframes settle { 0% { transform: translateY(-6px) rotate(-6deg); } 60% { transform: translateY(1px) rotate(1deg); } 100% { transform: none; } }
-
 /* ---------- on-screen text ---------- */
+/* the clock sits over sky and hillside right of the lantern; the weather line stops short
+   of the bell. Both carry a soft shadow so they read over snow as well as night. */
 #clock {
-  position: absolute; left: 300px; top: 64px; color: #fbf5e6;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.55), 0 0 24px rgba(0, 0, 0, 0.35);
+  position: absolute; left: 318px; top: 60px; color: #fbf5e6;
+  text-shadow: 0 2px 5px rgba(0, 0, 0, 0.6), 0 0 22px rgba(10, 14, 28, 0.55), 0 0 48px rgba(10, 14, 28, 0.35);
   transition: opacity 0.6s; pointer-events: none;
 }
 #clockTime { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 132px; line-height: 1; letter-spacing: 1px; }
 #clockDate { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 50px; margin-top: 10px; }
 #wx {
-  position: absolute; right: 64px; top: 70px; display: flex; align-items: center; gap: 16px;
+  position: absolute; right: 262px; top: 70px; display: flex; align-items: center; gap: 16px;
   color: #fbf5e6; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 54px;
-  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.6), 0 0 20px rgba(0, 0, 0, 0.35); pointer-events: none; transition: opacity 0.6s;
+  text-shadow: 0 2px 5px rgba(0, 0, 0, 0.6), 0 0 22px rgba(10, 14, 28, 0.55), 0 0 48px rgba(10, 14, 28, 0.35); pointer-events: none; transition: opacity 0.6s;
 }
 #wx svg { display: block; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5)); }
 .stage.panel-open #clock, .stage.panel-open #wx, .stage.panel-open #ticket, .stage.panel-open #noteBar { opacity: 0; pointer-events: none; }
