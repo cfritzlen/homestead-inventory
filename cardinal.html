@@ -13,7 +13,7 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🐦</text></svg>">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@600;700&family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
-  /* Porchlight, the family side: record a voice note, add photos, and send the
+  /* Porchlight, the family side: record a voice note, a short video, add photos, and send the
      cardinal to Mama K's porch (porch.html). Ivory paper, evergreen, cardinal red;
      big buttons a child can use alone. */
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
@@ -46,8 +46,17 @@
   textarea { width: 100%; min-height: 84px; padding: 12px 14px; border-radius: 16px; border: 2px solid #CDBF9C; background: #FFFaf0; color: #1F3B2C; font: 400 18px 'Fredoka', sans-serif; resize: vertical; }
   .when { display: flex; gap: 8px; margin: 18px 0 10px; }
   .when .chip { flex: 1; font-size: 16px; padding: 12px 8px; }
-  #files { display: none; }
-  main.sending .chip, main.sending .big, main.sending textarea, main.sending .thumb button { pointer-events: none; opacity: .55; }
+  #files, #vidFile { display: none; }
+  /* the video: the camera while recording, the clip while it is made ready, and the finished one */
+  .screen { border-radius: 18px; overflow: hidden; background: #14251B; border: 2px solid #CDBF9C; margin-bottom: 10px; }
+  .screen video { display: block; width: 100%; max-height: 56vh; object-fit: contain; background: #14251B; }
+  .screen video.mirror { transform: scaleX(-1); }
+  .row.top { margin-top: 0; }
+  #vidTap { margin-bottom: 10px; }
+  .row.three .big { font-size: 16px; padding: 10px 8px; gap: 6px; }
+  .bar { height: 12px; border-radius: 6px; background: #E2D6B8; overflow: hidden; margin-bottom: 10px; }
+  .bar i { display: block; height: 100%; width: 100%; background: #1F4A33; transform-origin: 0 50%; transform: scaleX(0); transition: transform .2s linear; }
+  main.sending .chip, main.sending .big, main.sending textarea, main.sending .thumb button, main.sending .screen { pointer-events: none; opacity: .55; }
   #sentNote { text-align: center; font-size: 18px; font-weight: 600; color: #1F4A33; min-height: 26px; margin-top: 12px; }
   .fly { animation: fly 1.6s ease-in forwards; }
   @keyframes fly { to { transform: translate(120vw, -60vh) rotate(-12deg); opacity: 0; } }
@@ -93,6 +102,41 @@
   </div>
   <div class="hint" id="micHint"></div>
 
+  <h2>Send a video</h2>
+  <div id="vidStart">
+    <div class="row top">
+      <button class="big paper" id="vidRec">🎥 Record a video</button>
+      <label class="big paper" for="vidFile">🎞 Choose a video</label>
+    </div>
+  </div>
+  <input type="file" id="vidFile" accept="video/*">
+  <!-- recording: the camera, live -->
+  <div id="vidCam" style="display:none">
+    <div class="screen"><video id="vidLive" playsinline muted autoplay></video></div>
+    <button class="big red" id="vidGo">● Start recording</button>
+    <div class="row" id="vidCamRow">
+      <button class="big paper" id="vidFlip">🔄 Other camera</button>
+      <button class="big paper" id="vidClose">✕ Close</button>
+    </div>
+  </div>
+  <!-- a chosen video being made small enough for the porch -->
+  <div id="vidWork" style="display:none">
+    <div class="screen" id="vidHolder"></div>
+    <div class="bar" id="vidBarBox"><i id="vidBar"></i></div>
+    <button class="big green" id="vidTap" style="display:none">▶ Tap to get the video ready</button>
+    <div class="row top"><button class="big paper" id="vidCancel">✕ Cancel</button></div>
+  </div>
+  <!-- the finished video, exactly as it will be sent -->
+  <div id="vidDone" style="display:none">
+    <div class="screen"><video id="vidShow" playsinline controls preload="metadata"></video></div>
+    <div class="row top three">
+      <button class="big paper" id="vidAgain">↻ Record again</button>
+      <label class="big paper" for="vidFile">🎞 Choose another</label>
+      <button class="big paper" id="vidDrop">✕ Remove</button>
+    </div>
+  </div>
+  <div class="hint" id="vidHint"></div>
+
   <h2>Add photos</h2>
   <label class="big paper" for="files">📷 Choose photos</label>
   <input type="file" id="files" accept="image/*" multiple>
@@ -115,6 +159,7 @@
 </main>
 
 <script src="assets/voice.js"></script>
+<script src="assets/porch-video.js"></script>
 <script>
 (function () {
   var BUCKET = 'porch', MAX_PHOTOS = 3, MAX_SIDE = 1600, MAX_SECONDS = 90;
@@ -122,6 +167,7 @@
   var hh = null, from = null, take = null, voice = null, voiceSeconds = 0, recTimer = null, recStart = 0;
   var photos = [], inMorning = false, sending = false, seenReplies = {};
   var draftId = null;   // one id per message, kept across retries so a retry never makes a second copy
+  var video = null, cam = null, job = null, chosen = null, chosenSeconds = 0, chosenAsItIs = null, facing = 'user';   // the finished video; the camera while open; a video being made ready
 
   function store() { return Auth.client.storage.from(BUCKET); }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
@@ -129,10 +175,12 @@
     if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
     return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
   }
-  function ready() { $('send').disabled = sending || !hh || !from || !(voice || photos.length || $('body').value.trim()); }
+  function ready() { $('send').disabled = sending || !!cam || !!job || !hh || !from || !(voice || video || photos.length || $('body').value.trim()); }
   function busy(on) { sending = on; document.querySelector('main').classList.toggle('sending', on); ready(); }
   // "The table or the bucket is not there yet", as opposed to any other failure.
   function notSetUp(e) { return !!e && (e.code === '42P01' || e.code === 'PGRST205' || /bucket not found|does not exist|could not find the table/i.test(e.message || '')); }
+  function noVideoYet(e) { return !!e && (e.code === 'PGRST204' || e.code === '42703' || /video_path|video_seconds/.test(e.message || '')); }
+  function tooBig(e) { return !!e && (String(e.statusCode) === '413' || /maximum allowed size|too large/i.test(e.message || '')); }
   function alreadyThere(e) { return !!e && (e.code === '23505' || String(e.statusCode) === '409' || /already exists|duplicate/i.test(e.message || '')); }
 
   // ---- who it is from: the family, the kids on the Color Chart, or a name typed once ----
@@ -191,6 +239,7 @@
   }
   $('mic').onclick = async function () {
     if (take) return stopRecording();
+    if (cam || job) { $('micHint').textContent = 'Finish the video first.'; return; }
     if (!Voice.canRecord()) { $('micHint').textContent = 'This device cannot record here. Photos and a note still work.'; return; }
     try { take = await Voice.record(); }
     catch (e) { $('micHint').textContent = 'The microphone is turned off for this page. Allow it and try again.'; return; }
@@ -205,6 +254,114 @@
   };
   $('play').onclick = function () { if (voice) Voice.playBlob(voice); };
   $('again').onclick = function () { Voice.stop(); voice = null; draftId = null; $('micHint').textContent = ''; micIdle(); ready(); };
+
+  // ---- video ----
+  // Mama K's frame is an older tablet, so a video is never sent as the phone made it.
+  // assets/porch-video.js records a new one, or plays a chosen one and records it again,
+  // small (45 seconds at most). What shows in the player afterwards is exactly what goes.
+  function clock(s) { s = Math.floor(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+  function vidShow(which) {
+    ['vidStart', 'vidCam', 'vidWork', 'vidDone'].forEach(function (id) { $(id).style.display = id === which ? '' : 'none'; });
+  }
+  function vidIdle() { vidShow(video ? 'vidDone' : 'vidStart'); ready(); }
+  function dropVideo() {
+    if (video) URL.revokeObjectURL(video.url);
+    video = null; draftId = null;
+    var v = $('vidShow'); v.pause(); v.removeAttribute('src'); v.load();
+  }
+  function keepVideo(clip) {
+    dropVideo();
+    video = clip; video.url = URL.createObjectURL(clip.blob);
+    $('vidShow').src = video.url;
+    $('vidHint').textContent = clip.seconds + ' seconds. Play it to see and hear what Mama K will get.' +
+      (clip.trimmed ? ' Only the first ' + PorchVideo.MAX_SECONDS + ' seconds are sent.' : '');
+    vidIdle();
+  }
+
+  // Record now: the camera opens first, so they can see themselves and turn it around.
+  function camButtons() {
+    var on = !!(cam && cam.recording);
+    $('vidGo').className = on ? 'big rec' : 'big red'; $('vidGo').disabled = false;
+    $('vidGo').textContent = on ? '■ Tap to stop  0:00' : '● Start recording';
+    $('vidFlip').style.display = on ? 'none' : '';
+    $('vidLive').classList.toggle('mirror', !!cam && cam.facing === 'user');   // the front camera looks like a mirror, as on any phone
+  }
+  async function openCamera() {
+    if (cam || job) return;
+    if (take) { $('vidHint').textContent = 'Finish the voice note first.'; return; }
+    if (!PorchVideo.canRecord()) { $('vidHint').textContent = 'This device cannot record a video here. You can still choose one, or send photos and a note.'; return; }
+    Voice.stop(); $('vidShow').pause();
+    vidShow('vidCam'); $('vidGo').disabled = true; $('vidHint').textContent = 'Opening the camera…';
+    try {
+      var c = await PorchVideo.camera($('vidLive'), facing);
+      cam = c;
+    } catch (e) { $('vidHint').textContent = e.message; vidIdle(); return; }
+    $('vidHint').textContent = 'Up to ' + PorchVideo.MAX_SECONDS + ' seconds. It stops by itself.';
+    camButtons(); ready();
+  }
+  async function finishRecording() {
+    var c = cam; if (!c || !c.recording) return;
+    $('vidGo').className = 'big red'; $('vidGo').textContent = 'Saving…'; $('vidGo').disabled = true;
+    try {
+      var clip = await c.stop(); cam = null;
+      // the phone recorded it bigger than asked: make it small (and if that fails, it goes as it is)
+      if (clip.tooSharp) { vidIdle(); makeReady(clip.blob, clip.seconds, clip); }
+      else keepVideo(clip);
+    }
+    catch (e) { cam = null; $('vidHint').textContent = e.message || 'That did not record. Try again.'; vidIdle(); }
+  }
+  $('vidRec').onclick = openCamera;
+  $('vidAgain').onclick = function () { dropVideo(); $('vidHint').textContent = ''; vidIdle(); openCamera(); };
+  $('vidGo').onclick = function () {
+    if (!cam) return;
+    if (cam.recording) return finishRecording();
+    cam.start(function (s) { if (cam && cam.recording) $('vidGo').textContent = '■ Tap to stop  ' + clock(s); }, finishRecording);
+    camButtons(); $('vidHint').textContent = 'Recording… it stops by itself at ' + clock(PorchVideo.MAX_SECONDS) + '.';
+  };
+  $('vidFlip').onclick = async function () {
+    if (!cam || cam.recording) return;
+    try { await cam.flip(); facing = cam.facing; } catch (e) { $('vidHint').textContent = e.message; }
+    camButtons();
+  };
+  $('vidClose').onclick = function () { if (cam) cam.close(); cam = null; $('vidHint').textContent = ''; vidIdle(); };
+
+  // Choose a video: it plays here once while it is made small enough for the porch.
+  async function makeReady(file, seconds, asItIs) {
+    if (job || !file) return;
+    if (!PorchVideo.canConvert()) { $('vidHint').textContent = 'This device cannot get a video ready here. Try "Record a video", or send photos and a note.'; return; }
+    chosen = file; chosenSeconds = seconds || 0; chosenAsItIs = asItIs || null;
+    var long = false;
+    function say(p) {
+      $('vidBar').style.transform = 'scaleX(' + p.toFixed(3) + ')';
+      $('vidHint').textContent = 'Getting the video ready… ' + Math.round(p * 100) + '%' + (long ? '  Only the first ' + PorchVideo.MAX_SECONDS + ' seconds are sent.' : '');
+    }
+    Voice.stop(); $('vidShow').pause();
+    vidShow('vidWork'); $('vidTap').style.display = 'none'; $('vidBarBox').style.display = ''; $('vidHolder').style.display = '';
+    say(0);
+    job = PorchVideo.convert(file, { holder: $('vidHolder'), onProgress: say, seconds: chosenSeconds, onLength: function (s) { long = s > PorchVideo.MAX_SECONDS + 0.5; } });
+    ready();
+    try { var clip = await job.promise; job = null; chosen = null; keepVideo(clip); }
+    catch (e) {
+      job = null;
+      if (e.needsTap) {   // this phone will not play a video until the page is tapped
+        $('vidTap').style.display = ''; $('vidBarBox').style.display = 'none'; $('vidHolder').style.display = 'none';
+        $('vidHint').textContent = 'One more tap and the video will be made ready.'; ready(); return;
+      }
+      chosen = null;
+      if (asItIs && !e.cancelled) { keepVideo(asItIs); return; }
+      $('vidHint').textContent = e.cancelled ? '' : (e.message || 'That video could not be made ready.');
+      vidIdle();
+    }
+  }
+  $('vidFile').onchange = function () {
+    var f = this.files && this.files[0]; this.value = '';
+    if (!f) return;
+    if (cam) { cam.close(); cam = null; }
+    makeReady(f);
+  };
+  $('vidTap').onclick = function () { makeReady(chosen, chosenSeconds, chosenAsItIs); };
+  $('vidCancel').onclick = function () { if (job) job.cancel(); else { chosen = null; $('vidHint').textContent = ''; vidIdle(); } };
+  $('vidDrop').onclick = function () { dropVideo(); $('vidHint').textContent = ''; vidIdle(); };
 
   // ---- photos ----
   // Shrink a photo to a sensible size (and a plain JPEG) before it goes up. Same as photos.html.
@@ -262,7 +419,7 @@
     // A retry after a dropped connection reuses the same id and file names, so
     // whatever already went up is kept and nothing is sent twice.
     draftId = draftId || uuid();
-    var id = draftId, folder = hh + '/' + id, paths = [], voicePath = null;
+    var id = draftId, folder = hh + '/' + id, paths = [], voicePath = null, videoPath = null;
     try {
       for (var i = 0; i < photos.length; i++) {
         var p = folder + '/photo-' + (i + 1) + '.jpg';
@@ -275,15 +432,24 @@
         var v = await store().upload(voicePath, voice, { contentType: 'audio/wav', cacheControl: '31536000' });
         if (v.error && !alreadyThere(v.error)) throw v.error;
       }
+      if (video) {
+        $('sentNote').textContent = 'Packing the video… this can take a minute.';
+        videoPath = folder + '/video.' + video.ext;   // video.mp4 or video.webm
+        var vd = await store().upload(videoPath, video.blob, { contentType: video.type, cacheControl: '31536000' });
+        if (vd.error && !alreadyThere(vd.error)) throw vd.error;
+      }
       var row = { id: id, household_id: hh, direction: 'to_porch', from_name: from, body: $('body').value.trim() || null,
                   photos: paths, voice_path: voicePath, voice_seconds: voice ? voiceSeconds : null };
+      // only named when there is one, so everything else still sends before migration 034 is run
+      if (video) { row.video_path = videoPath; row.video_seconds = video.seconds; }
       if (inMorning) row.deliver_at = nextMorning();
       var ins = await Auth.client.from('porch_messages').insert(row);
       if (ins.error && !alreadyThere(ins.error)) throw ins.error;
     } catch (e) {
       busy(false);
-      $('sentNote').textContent = notSetUp(e)
-        ? 'The porch is not set up yet (run migration 032 in Supabase).'
+      $('sentNote').textContent = notSetUp(e) ? 'The porch is not set up yet (run migration 032 in Supabase).'
+        : (video && noVideoYet(e)) ? 'Videos are not set up yet (run migration 034 in Supabase).'
+        : (video && tooBig(e)) ? 'That video is too big for the porch to keep. Try a shorter one.'
         : 'The cardinal could not leave. Check the connection and try again.';
       return;
     }
@@ -292,8 +458,9 @@
     setTimeout(function () { bird.classList.remove('fly'); }, 2200);
     $('sentNote').textContent = inMorning ? 'The cardinal will arrive in the morning.' : 'The cardinal is on its way!';
     photos.forEach(function (p) { URL.revokeObjectURL(p.url); });
-    voice = null; photos = []; draftId = null; $('body').value = ''; $('micHint').textContent = '';
-    micIdle(); drawThumbs();
+    voice = null; photos = []; $('body').value = ''; $('micHint').textContent = ''; $('vidHint').textContent = '';
+    dropVideo();   // also clears the draft id
+    micIdle(); drawThumbs(); vidIdle();
     busy(false);
     refresh();
   };
@@ -306,6 +473,7 @@
   }
   function parts(m) {
     var a = [];
+    if (m.video_path) a.push('a video');
     if (m.voice_path) a.push('a voice note');
     if (m.photos && m.photos.length) a.push(m.photos.length === 1 ? 'a photo' : m.photos.length + ' photos');
     if (m.body) a.push('a note');
@@ -352,7 +520,7 @@
   }
 
   async function init() {
-    micIdle();
+    micIdle(); vidIdle();
     try {
       await Auth.ready;
       var r = await Auth.client.rpc('my_household_ids');

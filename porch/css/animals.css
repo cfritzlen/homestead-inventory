@@ -1,0 +1,28 @@
+/*
+  animals.css — FRAME. The pond's animals (porch/js/scene.js, MP.scene.animals): ducks,
+  geese, the hen, the deer and the heron on #pondLife (over the view, under the mist and
+  the porch), a falling leaf on #leafFall (over the branch, under the porch), the juncos
+  on #railLife (over the porch rail). Loaded after frame.css. Only transform and opacity
+  move; day and night come from #art's --night like every other painting.
+*/
+/* z-index 0: each layer keeps its animals' own order (nearer ones on top) to itself */
+#pondLife, #leafFall, #railLife { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 0; }
+
+/* One animal: .an fades, .anGo is the point under its feet (scene.js glides it), .anFlip
+   turns it round, .anBox hangs the strip or the painting from that point. */
+#art .an { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 2.5s ease; }
+#art .an.on { opacity: 1; }
+#art .anGo, #art .anFlip { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#art .anBox { position: absolute; transform-origin: 0 0; }
+#art .anBox > .pn { position: absolute; left: 0; top: 0; }
+
+/* The falling leaf: it sways from side to side as it comes down, and turns as it sways.
+   Both images (day and night) turn together. */
+#art .an.leaf .anFlip { animation: leafSway 3s ease-in-out infinite alternate; }
+#art .an.leaf .anBox img { animation: leafTurn 4.1s ease-in-out infinite alternate; }
+@keyframes leafSway { from { transform: translateX(-26px); } to { transform: translateX(26px); } }
+@keyframes leafTurn { from { transform: rotate(-50deg); } to { transform: rotate(65deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  #art .an.leaf .anFlip, #art .an.leaf .anBox img { animation: none; }
+}

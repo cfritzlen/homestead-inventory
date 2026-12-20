@@ -227,6 +227,7 @@
     };
   }
   function describe(m) {
+    if (m.video) return 'A video';
     if (m.photos.length) return m.photos.length === 1 ? 'A postcard' : 'A postcard with ' + m.photos.length + ' pictures';
     if (m.voice || m.seconds) return 'A voice note';
     return 'A letter';
@@ -256,6 +257,19 @@
 
   function sendSample(kind) {
     var msg = { id: 's' + Date.now(), from: 'Ellie', body: '', photos: [], voice: null, seconds: 0 };
+    if (kind === 'video' || kind === 'videoTall') {
+      // One of the two tiny sample clips kept with the frame's files (porch/sample): a wide
+      // one and an upright one. It is fetched whole first, as a real video is; opened
+      // straight from a folder (no web server) the plain file is used instead.
+      var file = '../../porch/sample/pretend-video' + (kind === 'videoTall' ? '-tall' : '') + '.webm';
+      msg.from = kind === 'videoTall' ? 'Sam' : 'Ellie';
+      msg.body = kind === 'videoTall' ? 'Look how tall the snowman got!' : 'We went sledding. Watch this!';
+      msg.videoSeconds = 5;
+      var go = function (url) { msg.video = url; send(msg, false); render(); };
+      fetch(file).then(function (r) { if (!r.ok) throw new Error('missing'); return r.blob(); })
+        .then(function (b) { go(URL.createObjectURL(b)); }, function () { go(file); });
+      return;
+    }
     if (kind === 'voice') { msg.seconds = 24; msg.body = 'I learned a new song for you.'; }
     else if (kind === 'postcard') { msg.photos = [MP.samples.pictures[0].url, MP.samples.pictures[1].url]; msg.seconds = 19; msg.body = 'Yeti helped with the snowman.'; msg.from = 'Ellie'; }
     else { msg.from = 'Sam'; msg.body = 'I finished the book you gave me. I read the last chapter twice because I did not want it to end.'; }

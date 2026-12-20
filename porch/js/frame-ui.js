@@ -1,13 +1,17 @@
 /*
   frame-ui.js — FRAME. Her side of the experience, and the one public object: window.Porch.
   Holds: stage scaling, the clock and weather line, the cardinal delivery sequence,
-  the panels (voice note, postcard, written note, recording a reply, the bell, earlier
+  the panels (voice note, postcard, video, written note, recording a reply, the bell, earlier
   letters, Pollyanna Press), the soft chime, and pause-when-hidden.
   Depends only on MP.astro, MP.art, MP.scene, MP.fx and MP.recorder. It never reads the
   phone or the simulator; they (or a real host page) talk to it through window.Porch:
 
-    Porch.deliver(msg)          msg = { id, from, body, photos: [url...], voice: url|null, seconds }
+    Porch.deliver(msg)          msg = { id, from, body, photos: [url...], voice: url|null, seconds,
+                                        video: url|null, videoSeconds, loadVideo }
                                 Yeti notices, the cardinal flies in and lands with a letter.
+                                A video is a small MP4 (H.264) or WebM (VP8/VP9) clip. loadVideo is
+                                optional: a function that returns a Promise of the video's url, used
+                                when video is not there yet or has stopped working (see porch-data.js).
     Porch.setLetters(list)      earlier letters; same shape plus sentAt (Date or ISO string)
     Porch.setConditions(c)      c = { date, season, weather, tempF }. date may be a Date, or
                                 { y, m, d, minutes } in Millerton clock time, or null for the
@@ -23,6 +27,11 @@
     Porch.onLanded(id)  Porch.onOpened(id)  Porch.onHello(id)  (id is null when she starts it)
     Porch.onVoiceReply(id, blobOrNull, seconds)  Porch.onLettersOpen()  Porch.onPressOpen()
 
+  body.play-only (the kids' play porch, kids-porch.html): the scene, the clock and the
+  weather line only. The cardinal, the note bar, the bell, the letterbox, the paper's
+  ticket and the forecast are not wired up, and deliver, setLetters and setPress do
+  nothing, so no panel can open and nothing can be sent. frame.css hides them.
+
   Weather: the real build will fetch Open-Meteo on the device (or from the family app) and
   pass { weather, tempF } here through Porch.setConditions. No network calls are made here.
 */
@@ -34,6 +43,7 @@
   var cond = { live: true, y: 2026, m: 12, d: 20, minutes: 600, season: null, weather: null, tempF: null };
   var info = { alt: 0, morning: true, times: null };
   var interacted = false, audioCtx = null, reduced = false;
+  var playOnly = !!document.body && document.body.classList.contains('play-only');
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -49,13 +59,14 @@
   function possessive(name) { return name + '\u2019s'; }
   function fmt(s) { return MP.recorder.fmt(s); }
   function kindOf(msg) {
+    if (msg.video || msg.loadVideo) return 'video';
     if (msg.photos && msg.photos.length) return 'postcard';
     if (msg.voice || msg.seconds > 0) return 'voice';
     return 'note';
   }
   function kindLabel(msg) {
     var k = kindOf(msg);
-    return k === 'postcard' ? 'A postcard from ' + msg.from : k === 'voice' ? 'A note from ' + msg.from : 'A letter from ' + msg.from;
+    return k === 'video' ? 'A video from ' + msg.from : k === 'postcard' ? 'A postcard from ' + msg.from : k === 'voice' ? 'A note from ' + msg.from : 'A letter from ' + msg.from;
   }
   function normalize(msg) {
     var m = {};
@@ -66,6 +77,8 @@
     m.photos = (m.photos || []).slice(0, 3);
     m.voice = m.voice || null;
     m.seconds = m.seconds || 0;
+    m.video = m.video || null;
+    m.videoSeconds = m.videoSeconds || 0;
     return m;
   }
 
@@ -175,6 +188,7 @@
 
   function onVisibility() {
     hidden = document.hidden;
+    if (hidden) stopVideo(false);
     stage.classList.toggle('paused', hidden);
     MP.fx.pause(hidden);
     if (!hidden && !loopId) { lastTs = 0; loopId = true; MP.nextFrame(loop); }
@@ -196,6 +210,7 @@
   var letters = [];
 
   function deliver(msg) {
+    if (playOnly) return;
     flow.queue.push(normalize(msg));
     pump();
   }
@@ -213,7 +228,8 @@
         S.bird.setDown();
         flow.state = 'waiting';
         S.yeti.hold('watching');
-        if (MP.sound) MP.sound.arrive(); else chime(); // the cardinal sings as he lands
+        // the cardinal sings as he lands, unless she is in the middle of a video or a voice note
+        if (!listening()) { if (MP.sound) MP.sound.arrive(); else chime(); }
         showBar(msg);
         call('onLanded', msg.id);
       });
@@ -242,7 +258,7 @@
     var k = kindOf(msg);
     document.getElementById('noteBarText').textContent = kindLabel(msg);
     document.getElementById('noteBarWave').innerHTML = k === 'voice' ? waveHtml(msg.id, 26, 'mini') : '';
-    document.getElementById('noteBarTime').textContent = k === 'voice' ? fmt(msg.seconds) : '';
+    document.getElementById('noteBarTime').textContent = k === 'voice' ? fmt(msg.seconds) : (k === 'video' && msg.videoSeconds) ? fmt(msg.videoSeconds) : '';
     noteBar.className = 'kind-' + k;
   }
   function hideBar() { noteBar.className = 'hidden'; }
@@ -271,6 +287,7 @@
   }
 
   function setLetters(list) {
+    if (playOnly) return;
     letters = (list || []).map(normalize);
     S.setLettersVisible(letters.length > 0);
   }
@@ -297,6 +314,7 @@
   }
   function play(msg, root) {
     stopPlayer();
+    stopVideo(false);
     var wave = root.querySelector('.wave'), timeEl = root.querySelector('.play-time'), btn = root.querySelector('[data-act="play"]');
     var bars = wave ? wave.querySelectorAll('.bar') : [];
     var total = msg.seconds || 20, t0 = Date.now(), audio = null;
@@ -323,11 +341,108 @@
     }, 100);
   }
 
+  // ---------- a video ----------
+  // One <video> at a time, with no small built-in controls: the whole picture is the
+  // button. Tap to play, tap again to pause, "Play again" at the end. It is let go
+  // of (so the tablet gets its memory back) whenever the panel closes or changes.
+  var vid = null;   // { el, box, area, msg, timer, retried, failed, wantPlay }
+  function listening() { return !!player || !!(vid && vid.el && !vid.el.paused && !vid.el.ended); }
+  function stopVideo(letGo) {
+    if (!vid) return;
+    vid.wantPlay = false;
+    try { vid.el.pause(); } catch (e) { /* ignore */ }
+    if (letGo) {
+      clearInterval(vid.timer);
+      try { vid.el.removeAttribute('src'); vid.el.load(); } catch (e2) { /* ignore */ }
+      vid = null;
+    }
+  }
+  function videoLook(v, state) {
+    if (v.failed) return;
+    v.box.className = 'vid-box sized ' + state;
+    v.box.setAttribute('aria-label', state === 'playing' ? 'Pause the video' : 'Play the video');
+    var big = v.box.querySelector('.vid-big');
+    big.innerHTML = state === 'ended' ? '<span class="ic">' + I.again + '</span><span>Play again</span>' : '<span class="ic">' + I.play + '</span><span>Play</span>';
+  }
+  // Fit the picture's frame to the clip's own shape, so an upright clip stands upright
+  // and nothing is stretched. (Done here in numbers: the tablet's browser is too old
+  // for the CSS that would do it.)
+  function sizeVideo(v) {
+    var w = v.el.videoWidth, h = v.el.videoHeight;
+    if (!w || !h) return;
+    var card = v.area.parentNode;
+    if (w / h < 0.9) card.classList.add('tall'); else card.classList.remove('tall');
+    var aw = v.area.clientWidth - 16, ah = v.area.clientHeight - 16, k = Math.min(aw / w, ah / h);   // 16: the white border
+    v.box.style.width = Math.round(w * k + 16) + 'px';
+    v.box.style.height = Math.round(h * k + 16) + 'px';
+    if (v.box.className.indexOf('sized') < 0) videoLook(v, 'ready');
+  }
+  function videoFailed(v) {
+    v.failed = true; clearInterval(v.timer);
+    try { v.el.removeAttribute('src'); v.el.load(); } catch (e) { /* ignore */ }
+    v.area.innerHTML = '<p class="vid-sorry">This video cannot be shown just now.<br>It is kept safe, and will be here to try again later.</p>';
+  }
+  // The first time something goes wrong, fetch the clip afresh (it may have been let go
+  // of to save memory); if that does not help, say so calmly.
+  function videoTrouble(v) {
+    if (v.failed) return;
+    if (!v.retried && v.msg.loadVideo) { v.retried = true; videoSource(v, true); }
+    else videoFailed(v);
+  }
+  function videoSource(v, afresh) {
+    var want;
+    try { want = (!afresh && v.msg.video) ? Promise.resolve(v.msg.video) : v.msg.loadVideo ? v.msg.loadVideo() : Promise.reject(new Error('no video')); }
+    catch (e) { want = Promise.reject(e); }
+    want.then(function (url) {
+      if (vid !== v) return;
+      v.msg.video = url; v.el.src = url;
+      if (v.wantPlay) playVideo(v);
+    }, function () { if (vid === v) videoFailed(v); });
+  }
+  function playVideo(v) {
+    stopPlayer();
+    v.wantPlay = true;
+    if (!v.el.getAttribute('src')) return;   // still being fetched: it starts when it is here
+    if (v.el.ended) { try { v.el.currentTime = 0; } catch (e) { /* plays from the start anyway */ } }
+    var p;
+    try { p = v.el.play(); } catch (e2) { videoTrouble(v); return; }
+    if (p && p.catch) p.catch(function (err) {
+      if (vid !== v || !err || err.name === 'AbortError') return;      // paused or closed first
+      if (err.name === 'NotAllowedError') { v.wantPlay = false; return; }   // wants a tap: Play is still showing
+      videoTrouble(v);
+    });
+  }
+  function tapVideo() {
+    var v = vid;
+    if (!v || v.failed) return;
+    if (!v.el.paused && !v.el.ended) { v.wantPlay = false; v.el.pause(); }
+    else playVideo(v);
+  }
+  function setVideo(msg) {
+    var area = panels.querySelector('.vid-area'), box = area.querySelector('.vid-box'), el = box.querySelector('video');
+    var timeEl = box.querySelector('.vid-time'), line = box.querySelector('.vid-line i');
+    var v = vid = { el: el, box: box, area: area, msg: msg, timer: null, retried: false, failed: false, wantPlay: false };
+    function total() { return isFinite(el.duration) && el.duration > 0 ? el.duration : (msg.videoSeconds || 0); }
+    function show() {
+      var t = el.currentTime || 0, d = total();
+      timeEl.textContent = d ? fmt(t) + ' / ' + fmt(d) : fmt(t);
+      line.style.transform = 'scaleX(' + (d ? Math.min(1, t / d) : 0).toFixed(3) + ')';
+    }
+    el.addEventListener('loadedmetadata', function () { if (vid === v) { sizeVideo(v); show(); } });
+    el.addEventListener('playing', function () { if (vid === v) videoLook(v, 'playing'); });
+    el.addEventListener('pause', function () { if (vid === v && !el.ended) videoLook(v, 'paused'); });
+    el.addEventListener('ended', function () { if (vid === v) { v.wantPlay = false; videoLook(v, 'ended'); show(); } });
+    el.addEventListener('error', function () { if (vid === v && el.getAttribute('src')) videoTrouble(v); });
+    v.timer = setInterval(function () { if (!el.paused) show(); }, 250);
+    videoSource(v, false);
+  }
+
   // ---------- panels ----------
   var openMsg = null, openMode = null, rec = null, recResult = null;
 
   function closePanels() {
     stopPlayer();
+    stopVideo(true);
     if (rec) { rec.cancel(); rec = null; }
     recResult = null;
     panels.innerHTML = '';
@@ -336,6 +451,7 @@
   }
   function showPanel(html, cls) {
     stopPlayer();
+    stopVideo(true);
     panels.innerHTML = '<div class="overlay ' + (cls || '') + '">' + html + '</div>';
     stage.classList.add('panel-open');
   }
@@ -361,7 +477,26 @@
     openMsg = msg; openMode = mode;
     var k = kindOf(msg), html;
     var back = backBtn(mode === 'archive' ? 'lettersBack' : 'back');
-    if (k === 'voice') {
+    if (k === 'video') {
+      // The picture large, with one big Play on it. A wide clip sits under the heading;
+      // an upright one stands at the left with the words beside it (sizeVideo decides).
+      var th = '';
+      for (var j = 0; j < msg.photos.length; j++) {
+        th += '<button type="button" class="photo" data-act="photo" data-i="' + j + '" aria-label="Look closer"><img src="' + esc(msg.photos[j]) + '" alt=""></button>';
+      }
+      html = back + '<section class="postcard video-card">' +
+        '<h2>A video from ' + esc(msg.from) + '</h2>' +
+        '<div class="vid-area"><p class="vid-wait">One moment…</p>' +
+        '<div class="vid-box" data-act="video" role="button" aria-label="Play the video">' +
+        '<video playsinline webkit-playsinline preload="auto"></video>' +
+        '<span class="vid-big"></span><span class="vid-time"></span><span class="vid-line"><i></i></span></div></div>' +
+        '<div class="vid-rest">' + (msg.body ? '<p class="pc-words' + (msg.body.length > 110 ? ' long' : '') + '">' + esc(msg.body) + '</p>' : '') +
+        '<div class="pc-bottom">' + (th ? '<div class="vid-thumbs">' + th + '</div>' : '') +
+        ((msg.voice || msg.seconds > 0) ? voiceBlock(msg, false) : '') +
+        '<div class="act-area">' + actionsHtml(mode) + '</div></div></div></section>';
+      showPanel(html, 'center');
+      setVideo(msg);
+    } else if (k === 'voice') {
       html = back + '<section class="green-panel">' +
         '<div class="gp-sun">' + I.sunFace(120) + '</div><div class="gp-moon">' + I.moonFace(110) + '</div>' +
         '<h2>' + esc(possessive(msg.from)) + ' note</h2>' +
@@ -417,6 +552,7 @@
   function startRecording(area, forWhom) {
     if (rec) return;
     stopPlayer();
+    stopVideo(false);
     area.innerHTML = '<div class="recording"><span class="rec-dot"></span><span class="rec-label">Recording</span><span class="rec-time">0:00</span>' +
       '<button type="button" class="btn red" data-act="stop">Stop</button></div>';
     var timeEl = area.querySelector('.rec-time');
@@ -496,7 +632,7 @@
     if (!letters.length) rows = '<p class="empty">No letters yet. They will gather here.</p>';
     for (var i = 0; i < letters.length; i++) {
       var m = letters[i], k = kindOf(m);
-      var what = k === 'postcard' ? 'A postcard' + (m.photos.length > 1 ? ', ' + m.photos.length + ' pictures' : '') : k === 'voice' ? 'A voice note, ' + fmt(m.seconds) : 'A letter';
+      var what = k === 'video' ? 'A video' + (m.videoSeconds ? ', ' + fmt(m.videoSeconds) : '') : k === 'postcard' ? 'A postcard' + (m.photos.length > 1 ? ', ' + m.photos.length + ' pictures' : '') : k === 'voice' ? 'A voice note, ' + fmt(m.seconds) : 'A letter';
       rows += '<button type="button" class="letter-row" data-act="openLetter" data-i="' + i + '">' +
         '<span class="lr-seal"></span><span class="lr-from">' + esc(m.from) + '</span>' +
         '<span class="lr-what">' + esc(what) + '</span><span class="lr-date">' + esc(dateLine(m.sentAt)) + '</span></button>';
@@ -508,6 +644,7 @@
   // ---------- Pollyanna Press ----------
   var press = null, editions = [];
   function setPress(e) {
+    if (playOnly) return;
     var was = press && (press.id || press.date);
     press = e ? JSON.parse(JSON.stringify(e)) : null;
     if (!ticket) return;
@@ -597,6 +734,7 @@
         closePanels();
         if (flow.state === 'open') linger();
         break;
+      case 'video': tapVideo(); break;
       case 'play': play(openMsg, panels); break;
       case 'pause': stopPlayer(); t.innerHTML = '<span class="ic">' + I.play + '</span><span>Play</span>'; t.setAttribute('data-act', 'play'); break;
       case 'hello': sendHello(openMsg ? openMsg.id : null); break;
@@ -609,8 +747,9 @@
       case 'openWaiting': closePanels(); openWaiting(); break;
       case 'openLetter': openMessage(letters[+t.getAttribute('data-i')], 'archive'); break;
       case 'lettersBack': openLetters(); break;
-      case 'photo': lightbox(openMsg.photos[+t.getAttribute('data-i')]); break;
+      case 'photo': stopVideo(false); lightbox(openMsg.photos[+t.getAttribute('data-i')]); break;
       case 'closeLight': var lb = panels.querySelector('.lightbox'); if (lb) lb.parentNode.removeChild(lb); break;
+      case 'fcTab': openForecast(t.getAttribute('data-k')); break;
       case 'readAloud': readAloud(t); break;
       case 'editions': openEditions(); break;
       case 'openEdition': openPress(editions[+t.getAttribute('data-i')], true); break;
@@ -624,6 +763,46 @@
     d.className = 'lightbox';
     d.innerHTML = '<img src="' + esc(url) + '" alt=""><button type="button" class="back-btn close" data-act="closeLight" aria-label="Close">' + I.close + '</button>';
     panels.firstChild.appendChild(d);
+  }
+
+  // ---------- the forecast (a tap on the weather line) ----------
+  // Porch.setForecast({ parts: [{label, weather, tempF, rain}],            the next day or so, in pieces
+  //                     days:  [{name, date, weather, hi, lo, rain}] })     fourteen days, today first
+  var forecast = null, fcTab = 'today';
+  var WX_WORDS = { clear: 'Clear', partly: 'Some cloud', overcast: 'Cloudy', mist: 'Misty', rain: 'Rain', storm: 'Thunderstorm', snow: 'Snow' };
+  function fcWet(d) { // "Snow likely", "40% chance of rain", or nothing worth saying
+    if (typeof d.rain !== 'number' || d.rain < 25) return '';
+    var what = d.weather === 'snow' ? 'snow' : 'rain';
+    return d.rain >= 70 ? what.charAt(0).toUpperCase() + what.slice(1) + ' likely' : d.rain + '% chance of ' + what;
+  }
+  function fcCard(top, sub, d, temp, night) {
+    return '<div class="fc-card"><div class="fc-top">' + esc(top) + '</div>' + (sub ? '<div class="fc-sub">' + esc(sub) + '</div>' : '') +
+      '<div class="fc-icon">' + I.wx(d.weather, night) + '</div><div class="fc-temp">' + temp + '</div>' +
+      '<div class="fc-word">' + esc(WX_WORDS[d.weather] || '') + '</div><div class="fc-wet">' + esc(fcWet(d)) + '</div></div>';
+  }
+  function openForecast(tab) {
+    if (tab) fcTab = tab;
+    var f = forecast, body = '', i, d, tabs = [['today', 'Today'], ['week', 'This week'], ['next', 'Next week']], bar = '';
+    for (i = 0; i < tabs.length; i++) {
+      bar += '<button type="button" class="fc-tab' + (fcTab === tabs[i][0] ? ' on' : '') + '" data-act="fcTab" data-k="' + tabs[i][0] + '">' + tabs[i][1] + '</button>';
+    }
+    if (!f || !f.days || !f.days.length) body = '<p class="empty">The forecast has not arrived yet. It will be here in a little while.</p>';
+    else if (fcTab === 'today') {
+      for (i = 0; i < f.parts.length; i++) { d = f.parts[i]; body += fcCard(d.label, '', d, d.tempF + '\u00b0', /night/i.test(d.label)); }
+      body = '<div class="fc-row big">' + body + '</div>';
+    } else {
+      var from = fcTab === 'week' ? 0 : 7, list = f.days.slice(from, from + 7);
+      for (i = 0; i < list.length; i++) {
+        d = list[i];
+        body += fcCard(from + i === 0 ? 'Today' : d.name, d.date, d, d.hi + '\u00b0<span> / ' + d.lo + '\u00b0</span>', false);
+      }
+      body = list.length ? '<div class="fc-row">' + body + '</div>' : '<p class="empty">That far ahead is not in the forecast yet.</p>';
+    }
+    var inner = '<h2>Millerton weather</h2><div class="fc-tabs">' + bar + '</div>' + body +
+      (fcTab === 'next' ? '<p class="fc-foot">The second week is a rough guide and often changes.</p>' : '');
+    var open = panels.querySelector('.forecast');
+    if (open) open.innerHTML = inner;                 // changing tabs: the panel stays put
+    else showPanel(backBtn() + '<section class="letters forecast">' + inner + '</section>', 'center');
   }
 
   // ---------- start ----------
@@ -648,17 +827,20 @@
 
     document.addEventListener('pointerdown', function () { interacted = true; }, true);
     document.addEventListener('keydown', function () { interacted = true; }, true);
-    document.getElementById('cardinal').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) openWaiting(); });
-    noteBar.addEventListener('click', openWaiting);
-    document.getElementById('bell').addEventListener('click', function () {
-      var b = document.querySelector('#bell .bellSwing');
-      if (b) { b.classList.remove('ring'); void b.getBoundingClientRect(); b.classList.add('ring'); }
-      setTimeout(openBell, reduced ? 0 : 450);
-    });
-    document.getElementById('letterbox').addEventListener('click', openLetters);
     document.getElementById('dish').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) S.blue.treats(); });
-    ticket.addEventListener('click', function () { openPress(); });
-    panels.addEventListener('click', onPanelClick);
+    if (!playOnly) { // her things: the kids' play porch leaves them alone
+      document.getElementById('cardinal').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) openWaiting(); });
+      noteBar.addEventListener('click', openWaiting);
+      document.getElementById('bell').addEventListener('click', function () {
+        var b = document.querySelector('#bell .bellSwing');
+        if (b) { b.classList.remove('ring'); void b.getBoundingClientRect(); b.classList.add('ring'); }
+        setTimeout(openBell, reduced ? 0 : 450);
+      });
+      document.getElementById('letterbox').addEventListener('click', openLetters);
+      ticket.addEventListener('click', function () { openPress(); });
+      document.getElementById('wx').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) openForecast('today'); });
+      panels.addEventListener('click', onPanelClick);
+    }
 
     window.addEventListener('resize', fit);
     try { if (window.ResizeObserver) new ResizeObserver(fit).observe(holder); } catch (e) { /* resize event is enough */ }
@@ -679,6 +861,7 @@
     },
     setPress: setPress,
     setEditions: setEditions,
+    setForecast: function (f) { forecast = f || null; },
     getPress: function () { return press; },
     setPressNote: function (note, signed) { if (press) { press.note = note; press.signed = signed; ticket.classList.remove('read'); } },
     estimateTempF: estimateTempF,

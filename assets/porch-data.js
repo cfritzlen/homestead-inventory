@@ -8,9 +8,10 @@
 //   PorchData.watch(function (msg) { ...the cardinal flies in with msg... });
 //
 // A message handed to the scene looks like:
-//   { id, from, body, photos: [objectURL...], voice: objectURL|null, seconds, sentAt, openedAt }
-// Photos and the voice note are downloaded BEFORE the scene hears about the
-// message, so they show and play the moment she taps the cardinal.
+//   { id, from, body, photos: [objectURL...], voice: objectURL|null, seconds,
+//     video: objectURL|null, videoSeconds, loadVideo, sentAt, openedAt }
+// Photos, the voice note and the video are downloaded BEFORE the scene hears
+// about a new message, so they show and play the moment she taps the cardinal.
 //
 // Today the porch page is opened by a signed-in family member (to try it out).
 // When the real frame gets its own narrow key, only this file changes.
@@ -18,7 +19,9 @@
 (function (global) {
   var BUCKET = 'porch', POLL_MS = 15000, HER_NAME = 'Mama K';
   var KEEP = 64;   // photos and voice notes held ready at once (the newest letters); older ones are let go
+  var KEEP_VIDEOS = 2;   // videos held ready at once (see fetchVideo)
   var hh = null, told = {}, media = {}, order = [], timer = null;
+  var videos = {}, videoOrder = [];
 
   function db() { return global.Auth.client.from('porch_messages'); }
   function store() { return global.Auth.client.storage.from(BUCKET); }
@@ -50,6 +53,28 @@
     return media[path];
   }
 
+  // A video is downloaded whole, like the photos, and not played straight off the
+  // internet through a link. Three reasons: it starts the instant she taps and never
+  // stops to wait on the porch's wifi; a link to this private bucket runs out after
+  // a while, and this page stays open for weeks; and the frame's old browser is
+  // happiest with a file it already has. The price is memory: a clip can be 8 MB,
+  // against a few hundred KB for a photo. So videos get their own short shelf: only
+  // the newest KEEP_VIDEOS are held, and an earlier letter's video is not fetched
+  // until she opens that letter again (loadVideo, below). If a clip she is about to
+  // watch was let go in the meantime, the scene asks for it again.
+  async function fetchVideo(path) {
+    var at = videoOrder.indexOf(path);
+    if (at >= 0) videoOrder.splice(at, 1);
+    if (!videos[path]) {
+      var d = await store().download(path);
+      if (d.error || !d.data) throw d.error || new Error('download failed');
+      videos[path] = URL.createObjectURL(d.data);
+    }
+    videoOrder.push(path);
+    while (videoOrder.length > KEEP_VIDEOS) { var old = videoOrder.shift(); URL.revokeObjectURL(videos[old]); delete videos[old]; }
+    return videos[path];
+  }
+
   // Database row -> what the scene uses, with its photos and voice ready to show.
   // strict: fail if anything is missing (a new arrival waits for the next look
   // instead of landing without its picture or its voice). Otherwise a missing
@@ -61,8 +86,14 @@
     }
     var voice = null;
     if (row.voice_path) { try { voice = await fetchUrl(row.voice_path); } catch (e) { if (strict) throw e; } }
+    // A new arrival's video is fetched now (strict); an earlier letter's only when she opens it.
+    var video = null, loadVideo = null;
+    if (row.video_path) {
+      loadVideo = function () { return fetchVideo(row.video_path); };
+      if (strict) video = await fetchVideo(row.video_path);
+    }
     return { id: row.id, from: row.from_name, body: row.body || '', photos: photos, voice: voice,
-             seconds: Number(row.voice_seconds) || 0, sentAt: row.created_at, openedAt: row.opened_at,
+             seconds: Number(row.voice_seconds) || 0, video: video, videoSeconds: Number(row.video_seconds) || 0, loadVideo: loadVideo, sentAt: row.created_at, openedAt: row.opened_at,
              fromPorch: row.direction === 'from_porch' };
   }
 

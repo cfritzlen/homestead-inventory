@@ -6,6 +6,8 @@
     - a brass bell when the bell is tapped
     - a cardinal's song when he lands with a message (MP.sound.arrive())
     - a few soft ticks when treats drop into Blue's dish (MP.sound.treats())
+    - on the kids' play porch: two soft rising notes for a pat on Yeti (MP.sound.pat())
+      and a small crunch when he has his biscuit (MP.sound.crunch())
     - weather behind it all: a light breeze, wind in snow, rain, thunder in a storm,
       crickets on warm clear nights
   Rules:
@@ -162,6 +164,36 @@
     }
   }
 
+  // a pat on Yeti: two soft, rising notes
+  function pat() {
+    start();
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.02, notes = [[587, 784], [784, 1047]];
+    for (var i = 0; i < notes.length; i++) {
+      var o = ctx.createOscillator(), g = ctx.createGain(), s = t + i * 0.13;
+      o.type = 'sine';
+      o.frequency.setValueAtTime(notes[i][0], s); o.frequency.exponentialRampToValueAtTime(notes[i][1], s + 0.11);
+      g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.07, s + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.24);
+      o.connect(g); g.connect(master); o.start(s); o.stop(s + 0.26);
+    }
+  }
+
+  // Yeti's biscuit: three short, dry crunches
+  function crunch() {
+    start();
+    if (!ready()) return;
+    var t = ctx.currentTime + 0.02;
+    for (var i = 0; i < 3; i++) {
+      var n = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain(), s = t + i * 0.19;
+      n.buffer = noiseBuf;
+      f.type = 'bandpass'; f.frequency.value = 1300 + i * 250; f.Q.value = 1.4;
+      g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.09, s + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, s + 0.085);
+      n.connect(f); f.connect(g); g.connect(master); n.start(s, Math.random() * 1.5); n.stop(s + 0.1);
+    }
+  }
+
   // weather and time of day -> how loud each background layer should be
   function conditions() {
     if (!ctx || !window.Porch || !window.Porch.getConditions) return;
@@ -268,5 +300,5 @@
   function boot() { wire(); controls(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
 
-  MP.sound = { arrive: arrive, bell: bell, treats: treats, set: set, get: function () { return { on: prefs.on, volume: prefs.volume, running: ready() }; } };
+  MP.sound = { arrive: arrive, bell: bell, treats: treats, pat: pat, crunch: crunch, set: set, get: function () { return { on: prefs.on, volume: prefs.volume, running: ready() }; } };
 })();

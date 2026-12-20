@@ -22,11 +22,14 @@ Writes  porch/art/<name>-day.webp and <name>-night.webp
   blue-walk and blue-sit; her grey halo is cleaned off and two head-down frames for
   eating are made here from the sitting pose (see the Blue section).
 - Her treat dish and the treats have no painting: they are drawn here (dish, dish-front,
-  treat), small and softly shaded.
+  treat), small and softly shaded; so is Yeti's biscuit (the treat again, larger).
+- The pond's animals (ducks and geese walking and swimming, the hen, the juncos, the
+  deer, the heron, ripples on the water and three autumn leaves) are stored small, at
+  the size they are shown at far off by the pond (see the pond's animals section).
 - Every piece also gets a night version made here (navy multiply, lower brightness).
   When painted night versions arrive as <name>-night.png in the source folder they are
   used instead of the generated one.
-Group names for a partial build: views, porches, branches, clouds, dish.
+Group names for a partial build: views, porches, branches, clouds, dish, animals.
 
 Needs Pillow, numpy, OpenCV.
 """
@@ -285,6 +288,19 @@ STRIPS = {
     'blue-walk-strip': dict(src='russian-blue-senior', n=6, fw=512, size=(317, 213), blue=[0, 1, 2, 3, 4, 5], quality=84),
     'blue-sit-strip': dict(src='russian-blue-senior', n=5, fw=512, size=(317, 213),
                            blue=[6, 7, 8, ('dip', 26), ('dip', 52)], quality=86),
+    # The pond's animals (see that section below). cells: which painted cell each stored
+    # frame comes from. Ducks and geese on land: two walking poses, then head down to
+    # graze and lower still. Swimming: afloat, head lowered, dabbling, head up.
+    'ducks-strip': dict(n=4, fw=160, size=(38, 35), quality=92, small=True),
+    'ducks-swim-strip': dict(n=4, fw=160, size=(38, 35), quality=92, small=True),
+    'geese-strip': dict(n=4, fw=160, size=(56, 52), quality=92, small=True),
+    'geese-swim-strip': dict(n=4, fw=160, size=(56, 52), quality=92, small=True),
+    # the hen: three walking poses (0-2), then head forward, down, and down to peck
+    'hen-strip': dict(n=6, fw=512, size=(30, 30), cells=[0, 1, 5, 4, 2, 3], quality=92, small=True),
+    # two juncos a frame: both up; left pecks; both peck; right pecks
+    'juncos-strip': dict(n=4, fw=320, size=(131, 78), quality=90, small=True),
+    # a ring spreading on the water
+    'ripples-strip': dict(n=4, fw=400, size=(80, 40), quality=88, small=True),
 }
 # beak tip in each land frame (source px, before the shifts), for the letter he carries
 LAND_BEAK = [(175, 238), (153, 253), (193, 280), (155, 278)]
@@ -321,8 +337,11 @@ def build_strip(name, spec):
         k = 1 / 2.36                              # perched px -> land-strip px
         env_s = resize_pm(env, (round(env.shape[1] * k), round(env.shape[0] * k)))
     frames = []
+    cells = spec.get('cells') or range(n)
     for i in range(n):
-        f = a[:, i * fw:(i + 1) * fw].copy()
+        f = a[:, cells[i] * fw:(cells[i] + 1) * fw].copy()
+        if spec.get('small'):
+            f[f[..., 3] < 10] = 0                 # stray faint specks round the painting
         if env is not None:
             bx, by = LAND_BEAK[i]
             ex, ey = round(bx + eoff[0] * k), round(by + eoff[1] * k)
@@ -430,6 +449,25 @@ def build_blue(spec):
     return np.concatenate(frames, axis=1)
 
 
+# ---------- the pond's animals ----------
+# They are far off, on the lawn and the water behind the porch, so they are stored at
+# the size they are shown at there, measured against the far Yeti (57 px long) and the
+# chairs: a duck about 30 px long, a goose 44, the hen 25 tall, the deer 78 tall (the
+# buck's antlers), the heron 48 tall. scene.js makes the swimmers a little smaller the further out they are. The
+# juncos sit on the porch rail, close by, a little smaller than the cardinal. The art is
+# clean (no halo to take off); only faint stray specks are dropped. art.js POND holds the
+# same sizes and the point under each animal's feet.
+# source -> (output, stored size)
+SMALL_STILLS = {
+    'deer-far': ('deer', (100, 82)),        # a doe grazing and a buck watching, one painting
+    'heron-far': ('heron', (29, 50)),
+    'leaf-1': ('leaf-1', (40, 44)),
+    'leaf-2': ('leaf-2', (40, 44)),
+    'leaf-3': ('leaf-3', (40, 44)),
+}
+ANIMAL_NAMES = ['ducks', 'ducks-swim', 'geese', 'geese-swim', 'hen', 'juncos', 'ripples']
+
+
 # ---------- Blue's dish and treats (no painting: drawn here) ----------
 # A small cream saucer with a slate-blue line, seen from the same low angle as the porch
 # floor, and one treat. Drawn four times too large and reduced, with a little unevenness
@@ -437,6 +475,7 @@ def build_blue(spec):
 # saucer; art.js lays it over the treats so they lie in the saucer, not on it.
 DISH = dict(w=116, h=58, cx=58, cy=22, rx=50, ry=15, depth=13, brx=35, bry=9.5)
 TREAT = (18, 14)
+BISCUIT = (54, 42)   # Yeti's biscuit (kids-porch.html): the treat, three times the size
 
 
 def _ss(t, a, b):
@@ -518,24 +557,26 @@ def make_dish():
     return resize_pm(full, size), resize_pm(front, size)
 
 
-def make_treat():
-    """One small baked treat: a rounded biscuit-brown nugget, lit from the upper left."""
+def make_treat(size=TREAT):
+    """One small baked treat: a rounded biscuit-brown nugget, lit from the upper left.
+    size: the same nugget drawn larger (BISCUIT, the one the kids' porch gives Yeti)."""
     k = 6
-    W, H = TREAT[0] * k, TREAT[1] * k
+    s = size[0] / float(TREAT[0])
+    W, H = size[0] * k, size[1] * k
     ys, xs = np.mgrid[0:H, 0:W].astype(np.float32)
-    x, y = (xs / k - TREAT[0] / 2.0) / 7.0, (ys / k - TREAT[1] / 2.0 + 0.6) / 4.6
+    x, y = (xs / k - size[0] / 2.0) / (7.0 * s), (ys / k - size[1] / 2.0 + 0.6 * s) / (4.6 * s)
     r = (np.abs(x) ** 2.6 + np.abs(y) ** 2.6) ** (1 / 2.6)
-    a = np.clip((1 - r) * 4.6 * k * 0.5 + 0.5, 0, 1)
+    a = np.clip((1 - r) * 4.6 * s * k * 0.5 + 0.5, 0, 1)
     lit = 1.0 + 0.30 * np.clip(-x * 0.6 - y * 0.9, -1, 1) - 0.25 * _ss(r, 0.55, 1.0)
     rnd = np.random.RandomState(3)
-    grain = cv2.GaussianBlur(rnd.rand(H, W).astype(np.float32), (0, 0), 2.5) - 0.5
+    grain = cv2.GaussianBlur(rnd.rand(H, W).astype(np.float32), (0, 0), 2.5 * s) - 0.5
     rgb = np.array([178, 122, 70], np.float32) * (lit + 0.9 * grain)[..., None]
     # its own small shadow underneath
-    sh = np.sqrt((x - 0.08) ** 2 + ((ys / k - TREAT[1] / 2.0 - 4.4) / 2.2) ** 2)
+    sh = np.sqrt((x - 0.08) ** 2 + ((ys / k - size[1] / 2.0 - 4.4 * s) / (2.2 * s)) ** 2)
     sa = 0.35 * (1 - _ss(sh, 0.5, 1.0)) * (1 - a)
     oa = a + sa
     out = np.where(oa[..., None] > 0, (rgb * a[..., None] + np.array([40, 24, 12], np.float32) * sa[..., None]) / np.maximum(oa, 1e-4)[..., None], 0)
-    return resize_pm(np.dstack([np.clip(out, 0, 255), oa * 255]), TREAT)
+    return resize_pm(np.dstack([np.clip(out, 0, 255), oa * 255]), size)
 
 
 def check_art_js():
@@ -574,6 +615,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     written = []
     only = set(sys.argv[1:])                  # optional: build only these output names
+    if 'animals' in only:
+        only |= set(ANIMAL_NAMES) | set(v[0] for v in SMALL_STILLS.values())
     def wanted(n):
         return not only or n in only
 
@@ -672,12 +715,21 @@ def main():
         if wanted(src) and os.path.exists(os.path.join(SRC, src + '.png')):
             pair_out(load(src), src, 80, 74)
             print('still', src)
+    for src, (out, size) in SMALL_STILLS.items():
+        if wanted(out) and os.path.exists(os.path.join(SRC, src + '.png')):
+            a = load(src)
+            a[a[..., 3] < 10] = 0
+            pair_out(resize_pm(a, size), out, 92, 88)
+            print('small', out, size)
     if not only or only & {'dish', 'dish-front', 'treat'}:
         back, front = make_dish()
         pair_out(back, 'dish', 90, 86)
         pair_out(front, 'dish-front', 90, 86)
         pair_out(make_treat(), 'treat', 92, 88)
         print('drawn dish', back.shape[1], 'x', back.shape[0], 'and treat')
+    if wanted('biscuit'):
+        pair_out(make_treat(BISCUIT), 'biscuit', 92, 88)
+        print('drawn biscuit', BISCUIT)
     side = round(1254 * BIRD_S)
     for src, dx in BIRD_STILLS.items():
         if wanted(src) and os.path.exists(os.path.join(SRC, src + '.png')):
