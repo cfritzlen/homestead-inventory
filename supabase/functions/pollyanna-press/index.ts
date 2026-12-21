@@ -19,8 +19,9 @@
 // Env / secrets:
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY  — auto-provided
 //   ANTHROPIC_API_KEY                        — already set for ai-extract
-//   ELEVENLABS_API_KEY                       — optional: with it, the short version is
-//                                              also recorded in a natural voice
+//   ELEVENLABS_API_KEY                       — optional: with it, the short version and
+//                                              the whole lead story are also recorded
+//                                              in a natural voice
 //   PRESS_VOICE_ID                           — optional: which ElevenLabs voice reads it
 //   PRESS_MODEL                              — optional, default claude-opus-5-5
 
@@ -239,10 +240,10 @@ async function makeEdition(today: string, recent: string[], step: (s: string) =>
 }
 
 // Writes today's paper for the given families (one search serves them all).
-// The short version, read by a natural voice (ElevenLabs), as an MP3.
-async function speak(text: string): Promise<Uint8Array> {
+// A piece of the paper, read by a natural voice (ElevenLabs), as an MP3.
+async function speak(text: string, patience = 60_000): Promise<Uint8Array> {
   const ctl = new AbortController();
-  const t = setTimeout(() => ctl.abort(), 60_000);
+  const t = setTimeout(() => ctl.abort(), patience);
   try {
     const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}?output_format=mp3_44100_64`, {
       method: 'POST',
@@ -257,12 +258,13 @@ async function speak(text: string): Promise<Uint8Array> {
   } finally { clearTimeout(t); }
 }
 
-// Records the short version and files it for each family. Returns the path, or throws.
-async function record(ids: string[], date: string, headline: string, short: string): Promise<Record<string, string>> {
-  const mp3 = await speak(`${headline}. ${short}`);
+// Records one telling and files it for each family. Returns the paths, or throws.
+// The short version is <date>.mp3; the whole story is <date>-full.mp3.
+async function record(ids: string[], date: string, text: string, full: boolean): Promise<Record<string, string>> {
+  const mp3 = await speak(text, full ? 150_000 : 60_000);
   const paths: Record<string, string> = {};
   for (const id of ids) {
-    const path = `${id}/press/${date}.mp3`;
+    const path = `${id}/press/${date}${full ? '-full' : ''}.mp3`;
     const { error } = await supa.storage.from('porch').upload(path, mp3, { contentType: 'audio/mpeg', upsert: true });
     if (error) throw new Error(`Saving the recording failed: ${error.message}`);
     paths[id] = path;
@@ -270,13 +272,32 @@ async function record(ids: string[], date: string, headline: string, short: stri
   return paths;
 }
 
-// A family member asked for today's short version to be recorded (the paper is already out).
+// Records both tellings at once, the short version and the whole story, and notes
+// each on the paper as soon as it is ready. One failing does not stop the other.
+// Returns what went wrong, or null.
+async function recordBoth(ids: string[], date: string, headline: string, short: string | null, body: string[]): Promise<string | null> {
+  const file = async (column: 'audio_path' | 'audio_full_path', text: string, full: boolean) => {
+    const paths = await record(ids, date, text, full);
+    for (const id of ids) {
+      const { error } = await supa.from('porch_press').update({ [column]: paths[id] }).eq('household_id', id).eq('edition_date', date);
+      if (error) throw new Error(`Noting the recording failed: ${error.message}`);
+    }
+  };
+  const jobs: { what: string; job: Promise<void> }[] = [];
+  if (short) jobs.push({ what: 'short version', job: file('audio_path', `${headline}. ${short}`, false) });
+  if (body?.length) jobs.push({ what: 'whole story', job: file('audio_full_path', `${headline}.\n\n${body.join('\n\n')}`, true) });
+  const done = await Promise.allSettled(jobs.map((j) => j.job));
+  const trouble = done.map((d, i) => d.status === 'rejected' ? `the ${jobs[i].what}: ${clean((d.reason as Error)?.message || d.reason, 200)}` : '').filter(Boolean);
+  return trouble.length ? trouble.join('; ') : null;
+}
+
+// A family member asked for today's recordings to be made (the paper is already out).
 async function recordOnly(id: string, date: string) {
   try {
-    const { data: row } = await supa.from('porch_press').select('headline, short_text').eq('household_id', id).eq('edition_date', date).maybeSingle();
-    if (!row?.short_text) throw new Error('Today\'s paper has no short version to record');
-    const paths = await record([id], date, row.headline, row.short_text);
-    await supa.from('porch_press').update({ audio_path: paths[id] }).eq('household_id', id).eq('edition_date', date);
+    const { data: row } = await supa.from('porch_press').select('headline, short_text, body').eq('household_id', id).eq('edition_date', date).maybeSingle();
+    if (!row) throw new Error('There is no paper today to record');
+    const trouble = await recordBoth([id], date, row.headline, row.short_text, row.body || []);
+    if (trouble) throw new Error(`The recording failed for ${trouble}`);
     await supa.from('porch_press_settings').update({ last_run_at: new Date().toISOString(), last_error: null }).eq('household_id', id);
   } catch (e) {
     const why = clean((e as Error)?.message || e, 500);
@@ -301,16 +322,17 @@ async function run(households: { household_id: string; hold: boolean }[], date: 
       for (const b of (p.briefs || [])) if (b?.headline) recent.push(b.headline);
     }
     const edition = await makeEdition(long, [...new Set(recent)].slice(0, 40), step);
-    // The recording is a nicety: if it fails, the paper still goes out, and the reason is kept.
-    let paths: Record<string, string> = {}, voiceTrouble: string | null = null;
-    if (VOICE_KEY && edition.short_text) {
-      await step('recording the short version');
-      try { paths = await record(ids, date, edition.headline, edition.short_text); }
-      catch (e) { voiceTrouble = `The paper is out, but the recording failed: ${clean((e as Error)?.message || e, 300)}`; }
-    }
-    const rows = households.map((h) => ({ ...edition, household_id: h.household_id, edition_date: date, status: h.hold ? 'held' : 'published', audio_path: paths[h.household_id] || null }));
+    // The paper goes out first. The recordings are a nicety and take a while: if one
+    // fails or the run is cut short, the paper is already out, and the reason is kept.
+    const rows = households.map((h) => ({ ...edition, household_id: h.household_id, edition_date: date, status: h.hold ? 'held' : 'published', audio_path: null, audio_full_path: null }));
     const { error } = await supa.from('porch_press').upsert(rows, { onConflict: 'household_id,edition_date' });
     if (error) throw new Error(error.message);
+    let voiceTrouble: string | null = null;
+    if (VOICE_KEY) {
+      await step('recording the paper (it is already out)');
+      const trouble = await recordBoth(ids, date, edition.headline, edition.short_text, edition.body);
+      if (trouble) voiceTrouble = `The paper is out, but the recording failed for ${trouble}`;
+    }
     await supa.from('porch_press_settings').update({ last_run_at: new Date().toISOString(), last_error: voiceTrouble }).in('household_id', ids);
     console.log(`pollyanna-press: ${date} written for ${ids.length} famil${ids.length === 1 ? 'y' : 'ies'}: ${edition.headline}`);
   } catch (e) {
@@ -348,7 +370,7 @@ Deno.serve(async (req) => {
       const { data: membership } = await supa.from('household_members').select('household_id')
         .eq('user_id', caller.user.id).limit(1).maybeSingle();
       if (!membership) return json({ error: 'no household' }, 403);
-      if (body.voice === true) {                       // only record today's short version
+      if (body.voice === true) {                       // only record today's paper
         if (!VOICE_KEY) return json({ error: 'no ELEVENLABS_API_KEY' }, 400);
         (globalThis as any).EdgeRuntime.waitUntil(recordOnly(membership.household_id, date));
         return json({ started: true, date, voice: true }, 202);

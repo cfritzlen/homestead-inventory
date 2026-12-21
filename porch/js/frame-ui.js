@@ -648,6 +648,7 @@
     var was = press && (press.id || press.date);
     press = e ? JSON.parse(JSON.stringify(e)) : null;
     if (press && e.loadAudio) press.loadAudio = e.loadAudio;      // a function does not survive the copy
+    if (press && e.loadAudioFull) press.loadAudioFull = e.loadAudioFull;
     if (!ticket) return;
     ticket.style.display = press ? '' : 'none';
     if (press && press.read) ticket.classList.add('read');
@@ -697,7 +698,7 @@
       (ed.short ? '<p class="short-take">' + esc(ed.short) + '</p>' : '') +
       srcLine(ed.source, ed.url, true) + '</article>' + pressAside(ed) + '</div>' +
       '<footer class="news-actions">' +
-      (ed.loadAudio || ed.audio ? '<button type="button" class="btn ink" data-act="pressListen"><span>Listen</span></button>' : '') +
+      (ed.loadAudio || ed.audio || ed.loadAudioFull || ed.audioFull ? '<button type="button" class="btn ink" data-act="pressListen"><span>Listen</span></button>' : '') +
       (ed.short ? '<button type="button" class="btn ink" data-act="pressShort"><span>Short version</span></button>' : '') +
       '<span class="zoom"><button type="button" class="btn ink" data-act="zoomOut" aria-label="Smaller text" disabled><span>\u2212</span></button>' +
       '<span class="zoom-word">Text size</span>' +
@@ -719,7 +720,9 @@
       '<div class="letter-list">' + (rows || '<p class="empty">The first edition is today\u2019s.</p>') + '</div></section>', 'center');
   }
 
-  // Listen: the short version of the lead story, recorded each morning in a natural voice.
+  // Listen: the lead story, recorded each morning in a natural voice. It reads what is on
+  // her screen: the whole story, or the short version after Short version. An edition
+  // with only one of the two recordings plays the one it has.
   var listen = null;
   function stopListen() {
     if (!listen) return;
@@ -734,9 +737,13 @@
     try { at = JSON.parse(panels.getAttribute('data-press') || '{}').i; } catch (e) { /* today's */ }
     var ed = at >= 0 && editions[at] ? editions[at] : press;
     if (!ed) return;
+    var paper = panels.querySelector('.paper-news'), wantShort = !!(paper && paper.classList.contains('short'));
+    var brief = ed.audio || ed.loadAudio, whole = ed.audioFull || ed.loadAudioFull;
+    var src = wantShort ? (brief || whole) : (whole || brief);
+    if (!src) return;
     var label = btn.querySelector('span'), mine = listen = { audio: null };
     label.textContent = 'One moment\u2026';
-    Promise.resolve(ed.audio || ed.loadAudio()).then(function (url) {
+    Promise.resolve(typeof src === 'function' ? src() : src).then(function (url) {
       if (listen !== mine) return;                       // she stopped or closed it meanwhile
       var a = mine.audio = new Audio(url);
       a.onended = stopListen;
@@ -753,6 +760,7 @@
     var paper = panels.querySelector('.paper-news');
     if (!paper) return;
     var on = !paper.classList.contains('short');
+    stopListen();                                        // the recording follows what is on screen
     paper.classList.toggle('short', on);
     btn.querySelector('span').textContent = on ? 'Whole story' : 'Short version';
     var body = paper.querySelector('.news-body'), art = paper.querySelector('.news-body article');
