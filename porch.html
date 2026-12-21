@@ -309,10 +309,25 @@
     document.addEventListener('fullscreenchange', function () { var f = !!document.fullscreenElement; btn.style.display = f ? 'none' : ''; if (f) box.classList.remove('open'); });
   })();
 
+  // ---- the calendar: her own days. Holidays need nothing from here. ----
+  var CALENDAR_EVERY = 10 * 60 * 1000;
+  function loadCalendar() {
+    return PorchData.calendar().then(function (list) { Porch.setCalendar(list); },
+      function () { /* not set up yet (migration 038), or no connection: holidays still show */ });
+  }
+  Porch.onCalendarAdd = function (item, done) {
+    PorchData.calendarAdd(item).then(done, function () { done(null); });
+  };
+  Porch.onCalendarRemove = function (id, done) {
+    PorchData.calendarRemove(id).then(function () { done(true); }, function () { done(false); });
+  };
+
   // ---- the cardinal brings what the family sent ----
   PorchData.init().then(function () {
     loadLetters();
     loadPress();
+    loadCalendar();
+    setInterval(function () { if (!document.hidden) loadCalendar(); }, CALENDAR_EVERY);
     setInterval(function () { if (!document.hidden) loadPress(); }, PRESS_EVERY);
     PorchData.watch(function (msg) { say(''); Porch.deliver(msg); },
                     function (e) { say(e.code === '42P01' || e.code === 'PGRST205' ? 'The porch is not set up yet (run migration 032 in Supabase).' : ''); });

@@ -20,16 +20,22 @@
     Porch.setPress(edition)     { id, date, edition, headline, body: [paragraphs], source, briefs: [{headline, text, source}],
                                   note, signed, sample, read }  (briefs or note fills the side column)
     Porch.setEditions(list)     earlier editions (same shape)
+    Porch.setCalendar(list)     her own days on the month calendar (a tap on the clock):
+                                [{ id, date: 'YYYY-MM-DD', title, kind: 'visit'|'birthday'|'appointment'|'other', yearly }]
+                                Holidays are worked out here and need nothing from the host.
     Porch.estimateTempF(season, weather, minutes, date)
     Porch.treats()              the same as a tap on Blue's dish: treats drop in and the cat
                                 comes to eat them (false while treats are still in the dish)
   Callbacks a host page may set (all optional):
     Porch.onLanded(id)  Porch.onOpened(id)  Porch.onHello(id)  (id is null when she starts it)
     Porch.onVoiceReply(id, blobOrNull, seconds)  Porch.onLettersOpen()  Porch.onPressOpen()
+    Porch.onCalendarAdd(item, done)   she added a day: save it, then done(the saved item) or done(null)
+    Porch.onCalendarRemove(id, done)  she took one away: then done(true) or done(false)
+    With neither set (the prototype), her days are kept on this page only.
 
   body.play-only (the kids' play porch, kids-porch.html): the scene, the clock and the
   weather line only. The cardinal, the note bar, the bell, the letterbox, the paper's
-  ticket and the forecast are not wired up, and deliver, setLetters and setPress do
+  ticket, the forecast and the calendar are not wired up, and deliver, setLetters and setPress do
   nothing, so no panel can open and nothing can be sent. frame.css hides them.
 
   Weather: the real build will fetch Open-Meteo on the device (or from the family app) and
@@ -39,7 +45,7 @@
   'use strict';
   var MP = window.MP = window.MP || {};
   var A = MP.astro, I = MP.art.icons, S;
-  var stage, holder, panels, clockTime, clockDate, wxIcon, wxText, noteBar, ticket;
+  var stage, holder, panels, clockTime, clockDate, clockNote, wxIcon, wxText, noteBar, ticket;
   var cond = { live: true, y: 2026, m: 12, d: 20, minutes: 600, season: null, weather: null, tempF: null };
   var info = { alt: 0, morning: true, times: null };
   var interacted = false, audioCtx = null, reduced = false;
@@ -157,11 +163,12 @@
     var night = info.alt < -3;
     var t = A.fmtTime(c.minutes), d = A.fmtDate(c.y, c.m, c.d);
     var w = c.weather + (night ? 'n' : 'd');
-    var key = t + d + w + c.tempF;
+    var key = t + d + w + c.tempF + '|' + calVersion;
     if (key === lastText) return;
     lastText = key;
     clockTime.textContent = t;
     clockDate.textContent = d;
+    if (clockNote) clockNote.textContent = calToday(c);   // a holiday, a visit, a birthday: whatever today holds
     wxIcon.innerHTML = I.wx(c.weather, night);
     wxText.textContent = 'Millerton \u00b7 ' + c.tempF + '\u00b0F';
     // Pollyanna Press is most prominent in the morning, quieter later, always there
@@ -829,6 +836,15 @@
       case 'openEdition': openPress(editions[+t.getAttribute('data-i')], true); break;
       case 'pressBack': openEditions(); break;
       case 'pressHome': openPress(); break;
+      case 'calPrev': calStep(-1); break;
+      case 'calNext': calStep(1); break;
+      case 'calDay': openCalDay(+t.getAttribute('data-d')); break;
+      case 'calBack': openCalendar(calView.y, calView.m); break;
+      case 'calDayBack': openCalDay(calView.d); break;
+      case 'calKind': openCalForm(t.getAttribute('data-k')); break;
+      case 'calName': var box = panels.querySelector('.cal-input'); if (box) { box.value = t.getAttribute('data-n'); calSay(''); } break;
+      case 'calSave': calSave(); break;
+      case 'calRemove': calRemove(t); break;
     }
   }
 
@@ -879,6 +895,194 @@
     else showPanel(backBtn() + '<section class="letters forecast">' + inner + '</section>', 'center');
   }
 
+  // ---------- the calendar (a tap on the clock) ----------
+  // A month at a time, with the holidays worked out here, and her own days: visits,
+  // birthdays, appointments and anything else. A tap on a day shows it large and lets
+  // her add to it or take something away. The host page keeps her days (see the top of
+  // this file); with no host listening they last only as long as this page is open.
+  var CAL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var CAL_DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+  var CAL_KINDS = {
+    visit:       { tag: 'Visit',       button: 'A visit',        ask: 'Who is coming?',      names: true },
+    birthday:    { tag: 'Birthday',    button: 'A birthday',     ask: 'Whose birthday is it?', names: true, yearly: true },
+    appointment: { tag: 'Appointment', button: 'An appointment', ask: 'What is it for?' },
+    other:       { tag: '',            button: 'Something else', ask: 'What is happening?' }
+  };
+  var CAL_ORDER = ['visit', 'birthday', 'appointment', 'other'];
+  var calItems = [], calView = { y: 0, m: 0, d: 0 }, calSeq = 0, calVersion = 0, calBusy = false;
+
+  function weekdayOf(y, m, d) { return new Date(y, m - 1, d).getDay(); }
+  function daysIn(y, m) { return new Date(y, m, 0).getDate(); }
+  function nthDay(y, m, weekday, n) { return 1 + ((weekday - weekdayOf(y, m, 1) + 7) % 7) + (n - 1) * 7; }   // the 3rd Monday, say
+  function lastDay(y, m, weekday) { var n = daysIn(y, m); return n - ((weekdayOf(y, m, n) - weekday + 7) % 7); }
+  function easter(y) {                                   // the usual reckoning for the Gregorian calendar
+    var a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+    var f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+    var i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, n = Math.floor((a + 11 * h + 22 * l) / 451);
+    var v = h + l - 7 * n + 114;
+    return { m: Math.floor(v / 31), d: (v % 31) + 1 };
+  }
+  // The holidays of one month, as { day: [names] }.
+  function holidays(y, m) {
+    var out = {}, add = function (d, name) { (out[d] = out[d] || []).push(name); };
+    var e = easter(y);
+    if (e.m === m) add(e.d, 'Easter');
+    switch (m) {
+      case 1: add(1, 'New Year\u2019s Day'); add(nthDay(y, 1, 1, 3), 'Martin Luther King Jr. Day'); break;
+      case 2: add(2, 'Groundhog Day'); add(14, 'Valentine\u2019s Day'); add(nthDay(y, 2, 1, 3), 'Presidents\u2019 Day'); break;
+      case 3: add(nthDay(y, 3, 0, 2), 'Clocks go forward'); add(17, 'St. Patrick\u2019s Day'); break;
+      case 5: add(nthDay(y, 5, 0, 2), 'Mother\u2019s Day'); add(lastDay(y, 5, 1), 'Memorial Day'); break;
+      case 6: add(14, 'Flag Day'); add(19, 'Juneteenth'); add(nthDay(y, 6, 0, 3), 'Father\u2019s Day'); break;
+      case 7: add(4, 'Independence Day'); break;
+      case 9: add(nthDay(y, 9, 1, 1), 'Labor Day'); add(nthDay(y, 9, 1, 1) + 6, 'Grandparents\u2019 Day'); break;
+      case 10: add(nthDay(y, 10, 1, 2), 'Columbus Day'); add(31, 'Halloween'); break;
+      case 11: add(nthDay(y, 11, 0, 1), 'Clocks go back'); add(nthDay(y, 11, 1, 1) + 1, 'Election Day');
+               add(11, 'Veterans Day'); add(nthDay(y, 11, 4, 4), 'Thanksgiving'); break;
+      case 12: add(24, 'Christmas Eve'); add(25, 'Christmas Day'); add(31, 'New Year\u2019s Eve'); break;
+    }
+    return out;
+  }
+  function calLabel(it) {
+    var k = CAL_KINDS[it.kind];
+    return k && k.tag ? k.tag + ' \u00b7 ' + it.title : it.title;
+  }
+  // Her days that fall on a date: that very day, or a yearly one come round again.
+  function calOn(y, m, d) {
+    var out = [];
+    for (var i = 0; i < calItems.length; i++) {
+      var p = String(calItems[i].date).split('-');
+      if (+p[1] === m && +p[2] === d && (+p[0] === y || (calItems[i].yearly && y >= +p[0]))) out.push(calItems[i]);
+    }
+    return out;
+  }
+  // The line under the clock: what today holds, if anything.
+  function calToday(c) {
+    var out = (holidays(c.y, c.m)[c.d] || []).slice(), mine = calOn(c.y, c.m, c.d);
+    for (var i = 0; i < mine.length; i++) out.push(calLabel(mine[i]));
+    return out.length > 2 ? out.slice(0, 2).join(' \u00b7 ') + ' \u00b7 and more' : out.join(' \u00b7 ');
+  }
+  function setCalendar(list) {
+    calItems = (list || []).slice();
+    calVersion++;
+    if (panels && panels.querySelector('.cal-month')) openCalendar(calView.y, calView.m);   // an open month keeps up
+  }
+  // Moving about inside the calendar: the panel stays put and only its contents change.
+  function calShow(cls, inner, backAct) {
+    var open = panels.querySelector('.calendar');
+    if (!open) { showPanel(backBtn(backAct) + '<section class="letters calendar ' + cls + '">' + inner + '</section>', 'center'); return; }
+    open.className = 'letters calendar ' + cls;
+    open.innerHTML = inner;
+    panels.querySelector('.back-btn').setAttribute('data-act', backAct);
+  }
+  function calDayName(y, m, d) {
+    return CAL_DAYS[weekdayOf(y, m, d)] + ', ' + CAL_MONTHS[m - 1] + ' ' + d + (y === current().y ? '' : ', ' + y);
+  }
+  function openCalendar(y, m) {
+    var c = current();
+    if (!y) { y = c.y; m = c.m; }
+    calView.y = y; calView.m = m;
+    var n = daysIn(y, m), hol = holidays(y, m), d = 1 - weekdayOf(y, m, 1), rows = '', week = '', i, j;
+    for (i = 0; i < 7; i++) week += '<span>' + CAL_DAYS[i].slice(0, 3) + '</span>';
+    while (d <= n) {
+      rows += '<div class="cal-row">';
+      for (i = 0; i < 7; i++, d++) {
+        if (d < 1 || d > n) { rows += '<span class="cal-day blank"></span>'; continue; }
+        var lines = [], h = hol[d] || [], mine = calOn(y, m, d);
+        for (j = 0; j < h.length; j++) lines.push('<span class="cd-h">' + esc(h[j]) + '</span>');
+        for (j = 0; j < mine.length; j++) lines.push('<span class="cd-i">' + esc(calLabel(mine[j])) + '</span>');
+        if (lines.length > 2) lines = [lines[0], '<span class="cd-more">and ' + (lines.length - 1) + ' more</span>'];
+        rows += '<button type="button" class="cal-day' + (y === c.y && m === c.m && d === c.d ? ' today' : '') + (lines.length ? ' has' : '') +
+          '" data-act="calDay" data-d="' + d + '"><span class="cd-n">' + d + '</span>' + lines.join('') + '</button>';
+      }
+      rows += '</div>';
+    }
+    calShow('cal-month', '<div class="cal-head"><button type="button" class="cal-nav" data-act="calPrev" aria-label="The month before">\u2039</button>' +
+      '<h2>' + CAL_MONTHS[m - 1] + ' ' + y + '</h2>' +
+      '<button type="button" class="cal-nav" data-act="calNext" aria-label="The month after">\u203a</button></div>' +
+      '<div class="cal-week">' + week + '</div><div class="cal-grid">' + rows + '</div>' +
+      '<p class="cal-foot">Tap a day to see it, or to add a visit, a birthday or anything else.</p>', 'back');
+  }
+  function calStep(by) {
+    var m = calView.m + by, y = calView.y;
+    if (m < 1) { m = 12; y--; } else if (m > 12) { m = 1; y++; }
+    openCalendar(y, m);
+  }
+  function openCalDay(d) {
+    var y = calView.y, m = calView.m, h = holidays(y, m)[d] || [], mine = calOn(y, m, d), body = '', kinds = '', i;
+    calView.d = d; calBusy = false;
+    for (i = 0; i < h.length; i++) body += '<p class="cal-hol">' + esc(h[i]) + '</p>';
+    for (i = 0; i < mine.length; i++) {
+      body += '<div class="cal-item"><span class="ci-text">' + esc(calLabel(mine[i])) + (mine[i].yearly ? '<small>every year</small>' : '') + '</span>' +
+        '<button type="button" class="btn ink-outline" data-act="calRemove" data-id="' + esc(mine[i].id) + '"><span>Remove</span></button></div>';
+    }
+    if (!h.length && !mine.length) body = '<p class="empty">Nothing on this day yet.</p>';
+    for (i = 0; i < CAL_ORDER.length; i++) {
+      kinds += '<button type="button" class="btn ink" data-act="calKind" data-k="' + CAL_ORDER[i] + '"><span>' + CAL_KINDS[CAL_ORDER[i]].button + '</span></button>';
+    }
+    calShow('cal-dayview', '<h2>' + esc(calDayName(y, m, d)) + '</h2><div class="cal-list">' + body + '</div>' +
+      '<h3 class="cal-add-h">Add to this day</h3><div class="cal-kinds">' + kinds + '</div>', 'calBack');
+  }
+  function calSay(text) { var el = panels.querySelector('.cal-msg'); if (el) el.textContent = text; }
+  function openCalForm(kind) {
+    var K = CAL_KINDS[kind] || CAL_KINDS.other, chips = '', seen = {}, i;
+    if (K.names) {                                       // the family's names, one tap each, to save her typing
+      for (i = 0; i < letters.length && chips.length < 2000; i++) {
+        var who = letters[i].from;
+        if (!who || seen[who]) continue;
+        seen[who] = true;
+        chips += '<button type="button" class="cal-chip" data-act="calName" data-n="' + esc(who) + '">' + esc(who) + '</button>';
+      }
+    }
+    calBusy = false;
+    calShow('cal-form', '<h2>' + K.button + '</h2><p class="cal-when">' + esc(calDayName(calView.y, calView.m, calView.d)) + '</p>' +
+      '<p class="cal-ask">' + K.ask + '</p>' +
+      '<div class="cal-entry"><input type="text" class="cal-input" data-k="' + esc(kind) + '" maxlength="60" autocomplete="off" autocapitalize="words" aria-label="' + esc(K.ask) + '">' +
+      '<button type="button" class="btn ink" data-act="calSave"><span>Save</span></button></div>' +
+      (chips ? '<div class="cal-chips">' + chips + '</div>' : '') +
+      (K.yearly ? '<p class="cal-note">It will come round on this day every year.</p>' : '') +
+      '<p class="cal-msg"></p>', 'calDayBack');
+    var box = panels.querySelector('.cal-input');
+    try { box.focus(); } catch (e) { /* she can tap it */ }
+  }
+  function calSave() {
+    var box = panels.querySelector('.cal-input');
+    if (!box || calBusy) return;
+    var title = box.value.replace(/\s+/g, ' ').replace(/^ | $/g, ''), kind = box.getAttribute('data-k');
+    if (!title) { calSay('Please type a few words first.'); try { box.focus(); } catch (e) { /* no matter */ } return; }
+    var y = calView.y, m = calView.m, d = calView.d;
+    var item = { date: y + '-' + (m < 10 ? '0' : '') + m + '-' + (d < 10 ? '0' : '') + d, title: title, kind: kind, yearly: !!(CAL_KINDS[kind] && CAL_KINDS[kind].yearly) };
+    var done = function (saved) {
+      calBusy = false;
+      var here = panels.querySelector('.cal-form');      // she may have gone back meanwhile
+      if (!saved) { if (here) calSay('It could not be saved just now. Please try again in a little while.'); return; }
+      calItems.push(saved); calVersion++;
+      if (here) { calView.y = y; calView.m = m; openCalDay(d); }
+    };
+    var fn = Porch.onCalendarAdd;
+    if (typeof fn !== 'function') { item.id = 'here-' + (++calSeq); done(item); return; }
+    calBusy = true; calSay('Saving\u2026');
+    try { fn(item, done); } catch (e) { done(null); }
+  }
+  function calRemove(btn) {
+    var label = btn.querySelector('span'), id = btn.getAttribute('data-id');
+    if (calBusy) return;
+    if (!btn.getAttribute('data-sure')) {                // asked twice, so a stray touch takes nothing away
+      btn.setAttribute('data-sure', '1'); btn.className = 'btn red'; label.textContent = 'Tap again to remove';
+      return;
+    }
+    var done = function (ok) {
+      calBusy = false;
+      if (!ok) { label.textContent = 'Could not remove it'; return; }
+      for (var i = calItems.length - 1; i >= 0; i--) if (String(calItems[i].id) === id) calItems.splice(i, 1);
+      calVersion++;
+      if (panels.querySelector('.cal-dayview')) openCalDay(calView.d);
+    };
+    var fn = Porch.onCalendarRemove;
+    if (typeof fn !== 'function') { done(true); return; }
+    calBusy = true; label.textContent = 'Removing\u2026';
+    try { fn(id, done); } catch (e) { done(false); }
+  }
+
   // ---------- start ----------
   function mount() {
     stage = document.getElementById('stage');
@@ -890,6 +1094,9 @@
     wxText = document.getElementById('wxText');
     noteBar = document.getElementById('noteBar');
     ticket = document.getElementById('ticket');
+    clockNote = document.createElement('div');           // what today holds, under the date
+    clockNote.id = 'clockNote';
+    clockTime.parentNode.appendChild(clockNote);
     try { reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { reduced = false; }
     if (reduced) document.body.classList.add('reduced');
     S = MP.scene;
@@ -913,7 +1120,12 @@
       document.getElementById('letterbox').addEventListener('click', openLetters);
       ticket.addEventListener('click', function () { openPress(); });
       document.getElementById('wx').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) openForecast('today'); });
+      clockTime.parentNode.className += ' tappable';
+      clockTime.parentNode.addEventListener('click', function () { if (!stage.classList.contains('panel-open')) openCalendar(); });
       panels.addEventListener('click', onPanelClick);
+      panels.addEventListener('keydown', function (e) {   // Enter on the keyboard saves, like the button
+        if ((e.key === 'Enter' || e.keyCode === 13) && e.target && e.target.className === 'cal-input') { e.preventDefault(); calSave(); }
+      });
     }
 
     window.addEventListener('resize', fit);
@@ -936,6 +1148,8 @@
     setPress: setPress,
     setEditions: setEditions,
     setForecast: function (f) { forecast = f || null; },
+    setCalendar: setCalendar,
+    holidays: holidays,
     getPress: function () { return press; },
     setPressNote: function (note, signed) { if (press) { press.note = note; press.signed = signed; ticket.classList.remove('read'); } },
     estimateTempF: estimateTempF,
@@ -949,7 +1163,8 @@
     },
     fit: fit,
     // callbacks for the host page
-    onLanded: null, onOpened: null, onHello: null, onVoiceReply: null, onLettersOpen: null, onPressOpen: null
+    onLanded: null, onOpened: null, onHello: null, onVoiceReply: null, onLettersOpen: null, onPressOpen: null,
+    onCalendarAdd: null, onCalendarRemove: null
   };
 
   mount();
