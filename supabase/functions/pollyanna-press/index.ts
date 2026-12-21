@@ -331,7 +331,15 @@ Deno.serve(async (req) => {
 
     let q = supa.from('porch_press_settings').select('household_id, hold').eq('enabled', true);
     let force = false;
-    if (token === SERVICE_KEY) {
+    // The morning timer proves itself with the key the database keeps for it
+    // (migration 036); the service key still works too.
+    let timer = token === SERVICE_KEY;
+    const sent = req.headers.get('x-press-key') || '';
+    if (!timer && sent.length >= 32) {
+      const { data: k } = await supa.from('porch_press_cron').select('key').maybeSingle();
+      timer = !!k?.key && k.key === sent;
+    }
+    if (timer) {
       if (hour < FIRST_HOUR) return json({ skipped: 'before 4 AM in Millerton' });
     } else {
       // A signed-in family member asking for their own family's paper.
