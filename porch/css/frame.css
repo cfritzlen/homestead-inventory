@@ -257,9 +257,10 @@ body.reduced #yBiscuit.toss { animation: biscuitShow 0.9s linear !important; }
 #wx svg { display: block; filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.5)); }
 .stage.panel-open #clock, .stage.panel-open #wx, .stage.panel-open #ticket, .stage.panel-open #noteBar { opacity: 0; pointer-events: none; }
 
-/* the green note bar, bottom left */
+/* the green note bar, bottom left. It grows with a long name, as far as the paper's
+   ticket; past that the words end in three dots and never run off the bar. */
 #noteBar {
-  position: absolute; left: 40px; bottom: 44px; width: 900px; height: 150px; display: flex; align-items: center; gap: 26px;
+  position: absolute; left: 40px; bottom: 44px; min-width: 900px; max-width: 1160px; height: 150px; display: flex; align-items: center; gap: 26px;
   padding: 0 40px 0 24px; border-radius: 20px; border: 3px solid #c9a35a; background: #1f3a2b;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); color: #f6eedb; cursor: pointer; font: inherit; text-align: left;
   transition: opacity 0.8s, transform 0.8s; animation: barIn 0.9s ease-out;
@@ -268,8 +269,8 @@ body.reduced #yBiscuit.toss { animation: biscuitShow 0.9s linear !important; }
 @keyframes barIn { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }
 .nb-play { flex: 0 0 104px; width: 104px; height: 104px; border-radius: 50%; background: #d4ae5f; display: flex; align-items: center; justify-content: center; box-shadow: inset 0 -4px 0 rgba(0, 0, 0, 0.18); }
 .nb-play svg { width: 58px; height: 58px; fill: #1f3a2b; }
-.nb-text { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 56px; white-space: nowrap; flex: 0 1 auto; border-left: 2px solid rgba(201, 163, 90, 0.6); padding-left: 26px; }
-.nb-wave { flex: 1 1 auto; display: flex; align-items: center; height: 60px; min-width: 0; overflow: hidden; margin-right: 18px; }
+.nb-text { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 56px; white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; border-left: 2px solid rgba(201, 163, 90, 0.6); padding-left: 26px; }
+.nb-wave { flex: 1 1 0; display: flex; align-items: center; height: 60px; min-width: 0; overflow: hidden; margin-right: 18px; }
 .nb-time { font-size: 40px; color: #f1e6cc; flex: 0 0 auto; }
 #noteBar.kind-postcard .nb-wave, #noteBar.kind-note .nb-wave, #noteBar.kind-video .nb-wave { display: none; }
 #noteBar.kind-video .nb-time { margin-left: auto; }
