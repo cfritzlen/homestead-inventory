@@ -168,20 +168,25 @@
     return DAYS[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate();
   }
   async function press() {
-    var r = await global.Auth.client.from('porch_press').select('id,edition_date,headline,body,source_name,briefs')
+    var r = await global.Auth.client.from('porch_press').select('id,edition_date,headline,body,source_name,source_url,briefs,short_text,audio_path')
       .eq('household_id', hh).eq('status', 'published').order('edition_date', { ascending: false }).limit(8);
     if (r.error) throw r.error;
     return (r.data || []).map(function (e) {
       return { id: e.id, day: e.edition_date, date: pressDate(e.edition_date), edition: 'Millerton edition', headline: e.headline,
-               body: e.body || [], source: e.source_name || '',
-               briefs: (e.briefs || []).map(function (b) { return { headline: b.headline, text: b.text, source: b.source_name || '' }; }) };
+               body: e.body || [], source: e.source_name || '', url: e.source_url || '',
+               short: e.short_text || '', loadAudio: e.audio_path ? (function (p) { return function () { return fetchUrl(p); }; })(e.audio_path) : null,
+               briefs: (e.briefs || []).map(function (b) { return { headline: b.headline, text: b.text, source: b.source_name || '', url: b.source_url || '' }; }) };
     });
   }
   // Asks for today's paper to be written now (it takes a minute or two).
   function pressNow(force) {
     return global.Auth.client.functions.invoke('pollyanna-press', { body: { force: !!force } });
   }
+  // Asks for today's short version to be recorded (the paper is already out).
+  function pressVoice() {
+    return global.Auth.client.functions.invoke('pollyanna-press', { body: { voice: true } });
+  }
 
   global.PorchData = { init: init, watch: watch, landed: landed, opened: opened, hello: hello,
-                       voiceReply: voiceReply, letters: letters, open: ready, press: press, pressNow: pressNow };
+                       voiceReply: voiceReply, letters: letters, open: ready, press: press, pressNow: pressNow, pressVoice: pressVoice };
 })(window);

@@ -495,7 +495,7 @@ body.reduced #yBiscuit.toss { animation: biscuitShow 0.9s linear !important; }
 .edition-line { display: flex; justify-content: center; gap: 40px; font-size: 32px; padding: 8px 0 10px; font-variant: small-caps; letter-spacing: 1px; }
 .edition-line .sample { color: #9a2226; font-weight: 600; }
 .news-body { display: flex; gap: 50px; flex: 1 1 auto; min-height: 0; margin-top: 18px; }
-.news-body article { flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.news-body article { flex: 1 1 auto; min-width: 0; overflow-x: hidden; overflow-y: auto; -webkit-overflow-scrolling: touch; pointer-events: auto; }
 .news-body h2 { font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 56px; line-height: 1.05; margin: 0 0 14px; }
 .cols { column-count: 2; column-gap: 44px; column-rule: 1px solid #b9a77f; font-size: 29px; line-height: 1.34; text-align: justify; hyphens: auto; }
 .cols p { margin: 0 0 8px; text-indent: 1.4em; }
@@ -548,3 +548,21 @@ body.play-only #letterbox, body.play-only #wx { pointer-events: none !important;
 .fc-row.big .fc-word { font-size: 44px; }
 .fc-row.big .fc-wet { font-size: 36px; }
 .fc-foot { text-align: center; font-size: 30px; font-style: italic; color: #3b4a3e; margin: 16px 0 0; }
+
+/* The paper: where a story came from, and Bigger print (one wide column she can scroll) */
+.news-url { font-size: 19px; color: #6b5a3c; margin: 2px 0 0; text-indent: 0; word-break: break-all; line-height: 1.2; }
+.paper-news.big .news-body { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; pointer-events: auto; padding-right: 26px; }
+.paper-news.big .news-body article { overflow: visible; }
+.paper-news.big .news-body h2 { font-size: 78px; }
+.paper-news.big .cols { column-count: 1; font-size: 50px; line-height: 1.32; text-align: left; hyphens: manual; }
+.paper-news.big .cols p { margin: 0 0 22px; }
+.paper-news.big .news-src { font-size: 32px; margin-top: 14px; }
+.paper-news.big .news-url { font-size: 28px; }
+.paper-news.big .why { border-left: 0; border-top: 2px solid #b39a68; padding: 22px 0 0; margin-top: 30px; }
+.paper-news.big .why.also { overflow: visible; }
+.paper-news.big .why-label { font-size: 46px; }
+.paper-news.big .brief h3 { font-size: 54px; }
+.paper-news.big .brief p { font-size: 44px; }
+.paper-news.big .why .hand { font-size: 60px; }
+.paper-news.big .mast h1 { font-size: 60px; margin: 2px 0; }
+.paper-news.big .edition-line { font-size: 26px; padding: 4px 0 6px; }

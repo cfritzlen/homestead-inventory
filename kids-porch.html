@@ -40,6 +40,9 @@
   .chip:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(34,96,122,.25); }
   #kpBack { left: calc(8px + env(safe-area-inset-left)); font-weight: 700; }
   #kpSound { right: calc(8px + env(safe-area-inset-right)); }
+  #kpStory { right: calc(66px + env(safe-area-inset-right)); display: none; }
+  #kpStory.has { display: flex; }
+  #kpStory.playing { background: #FFE08A; border-color: #F2B93B; }
   #kpSay { position: absolute; z-index: 5; left: 50%; bottom: 10px; transform: translate(-50%, 12px); max-width: 92%; padding: 8px 18px; border-radius: 999px; background: rgba(255,255,255,.95); border: 2px solid #CFE8F3;
     font-size: 19px; font-weight: 600; color: #22607A; white-space: nowrap; opacity: 0; transition: opacity .25s, transform .25s; pointer-events: none; }
   #kpSay.on { opacity: 1; transform: translate(-50%, 0); }
@@ -71,7 +74,7 @@
   .g-yeti { --c: #3BA7D0; } .g-treats { --c: #E8734A; } .g-animals { --c: #5CBF6A; } .g-time { --c: #F5B731; } .g-weather { --c: #7C9CD6; } .g-season { --c: #C98A4B; }
   .only-wide { display: none; }
   /* a phone held upright: the scene is a small band, so the two round buttons are small too */
-  @media (orientation: portrait) and (max-width: 599px) { .chip { width: 40px; height: 40px; font-size: 20px; top: calc(6px + env(safe-area-inset-top)); } #kpBack { left: 6px; } #kpSound { right: 6px; } #kpSay { font-size: 15px; padding: 5px 12px; bottom: 6px; } }
+  @media (orientation: portrait) and (max-width: 599px) { .chip { width: 40px; height: 40px; font-size: 20px; top: calc(6px + env(safe-area-inset-top)); } #kpBack { left: 6px; } #kpSound { right: 6px; } #kpStory { right: 52px; } #kpSay { font-size: 15px; padding: 5px 12px; bottom: 6px; } }
 
   /* upright on a tablet: more room, bigger buttons */
   @media (orientation: portrait) and (min-width: 600px) {
@@ -133,6 +136,7 @@
       </div>
     </div>
     <a class="chip" id="kpBack" href="kids-hub.html#games" aria-label="Back to the games">&#8592;</a>
+    <button type="button" class="chip" id="kpStory" aria-label="Today&#39;s good news story">&#128240;</button>
     <button type="button" class="chip" id="kpSound" aria-label="Sound"></button>
     <div id="kpSay" role="status" aria-live="polite"></div>
   </div>
@@ -466,6 +470,47 @@
     var isReal = pick.time === 'now' && pick.weather === 'now' && pick.season === 'now';
     all('.kb[data-g="real"]').forEach(function (b) { b.classList.toggle('on', isReal); });
   }
+
+  // ---------- today's good news, read aloud ----------
+  // The same short recording Mama K has on her paper. This only reads: the newest
+  // paper's headline and its recording. The newspaper button shows once there is one.
+  var story = null, storyAudio = null;
+  function stopStory() {
+    if (storyAudio) { try { storyAudio.pause(); } catch (e) {} storyAudio = null; }
+    $('kpStory').classList.remove('playing');
+  }
+  function loadStory() {
+    if (!window.Auth || !Auth.client) return;
+    Promise.resolve(Auth.ready).then(function () {
+      return Auth.client.from('porch_press').select('edition_date,headline,audio_path').eq('status', 'published')
+        .not('audio_path', 'is', null).order('edition_date', { ascending: false }).limit(1);
+    }).then(function (r) {
+      var row = r && r.data && r.data[0];
+      if (!row) return;
+      if (!story || story.path !== row.audio_path) story = { path: row.audio_path, headline: row.headline, url: null };
+      $('kpStory').classList.add('has');
+    }).catch(function () { /* no story today */ });
+  }
+  $('kpStory').addEventListener('click', function () {
+    if (storyAudio) { stopStory(); return; }
+    if (!story) return;
+    var mine = story;
+    $('kpStory').classList.add('playing');
+    say(mine.headline);
+    Promise.resolve(mine.url || Auth.client.storage.from('porch').download(mine.path).then(function (d) {
+      if (d.error || !d.data) throw d.error || new Error('no recording');
+      return (mine.url = URL.createObjectURL(d.data));
+    })).then(function (url) {
+      if (!$('kpStory').classList.contains('playing') || storyAudio) return;
+      storyAudio = new Audio(url);
+      storyAudio.onended = stopStory;
+      storyAudio.onerror = stopStory;
+      var pr = storyAudio.play();
+      if (pr && pr.catch) pr.catch(stopStory);
+    }).catch(function () { stopStory(); say('The story is not ready yet'); });
+  });
+  loadStory();
+  setInterval(function () { if (!document.hidden && !storyAudio) loadStory(); }, 30 * 60 * 1000);
 
   // ---------- taps ----------
   $('bar').addEventListener('click', function (e) {

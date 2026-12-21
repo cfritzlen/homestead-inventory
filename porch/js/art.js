@@ -117,6 +117,7 @@
     'blue-walk':           { n: 6, fw: 317, fh: 213, g: 'blue' },  // one stride a cycle, facing right
     // sitting side-on, three-quarter, facing the viewer; head lowered, head down to eat
     'blue-sit':            { n: 5, fw: 317, fh: 213, g: 'blue' },
+    'blue-eat':            { n: 2, fw: 340, fh: 213, g: 'blue' },  // crouched at her dish: head up, head down (from a clip)
     // The pond's animals, stored at the size they are shown at on the lawn (see POND).
     // On land: two walking poses, then head down to graze and lower still. Swimming:
     // afloat, head lowered, dabbling, head up.
@@ -134,7 +135,7 @@
   // Blue the cat: every frame of both her strips is the same box, stored at the size she
   // is shown at. (footX, footY) is the point on the floor under the middle of her body;
   // floorY is where that point stands on the porch boards (stage pixels).
-  var BLUE = { footX: 136, footY: 204, floorY: 1056 };
+  var BLUE = { footX: 136, footY: 204, floorY: 1056, eatDx: -100 };   // eatDx: blue-eat's wider frame sits this far left of the others
   // Her treat dish, drawn by build-art.py (116x58; the middle of its rim is at 58,22),
   // on the boards at the foot of the letterbox post, between the blanket and the paper's
   // ticket, a little further back than the line Blue walks along, so she passes in front

@@ -447,7 +447,7 @@
     recResult = null;
     panels.innerHTML = '';
     stage.classList.remove('panel-open');
-    try { if (window.speechSynthesis) window.speechSynthesis.cancel(); } catch (e) { /* ignore */ }
+    stopListen();
   }
   function showPanel(html, cls) {
     stopPlayer();
@@ -647,13 +647,13 @@
     if (playOnly) return;
     var was = press && (press.id || press.date);
     press = e ? JSON.parse(JSON.stringify(e)) : null;
+    if (press && e.loadAudio) press.loadAudio = e.loadAudio;      // a function does not survive the copy
     if (!ticket) return;
     ticket.style.display = press ? '' : 'none';
     if (press && press.read) ticket.classList.add('read');
     else if (press && (press.id || press.date) !== was) ticket.classList.remove('read');   // a new edition is unread
   }
   function setEditions(list) { editions = list || []; }
-  function canSpeak() { try { return 'speechSynthesis' in window && typeof window.SpeechSynthesisUtterance === 'function'; } catch (e) { return false; } }
 
   // Beside the lead story: the day's short items, or a family member's note.
   function pressAside(ed) {
@@ -662,7 +662,7 @@
       for (i = 0; i < ed.briefs.length; i++) {
         b = ed.briefs[i];
         h += '<div class="brief"><h3>' + esc(b.headline) + '</h3><p>' + esc(b.text) + '</p>' +
-          (b.source ? '<p class="news-src">' + esc(b.source) + '</p>' : '') + '</div>';
+          srcLine(b.source, b.url, false) + '</div>';
       }
       return '<aside class="why also"><div class="why-label">Also good today</div>' + h + '</aside>';
     }
@@ -670,13 +670,17 @@
     return '<aside class="why"><div class="why-label">Why I chose this</div><p class="hand">' + esc(ed.note) + '</p>' +
       (ed.signed ? '<p class="hand sig">\u2014 ' + esc(ed.signed) + '</p>' : '') + '</aside>';
   }
-  function pressSpeech(ed) {
-    var t = ed.headline + '. ' + ed.body.join(' ');
-    if (ed.briefs && ed.briefs.length) {
-      t += ' Also good today. ';
-      for (var i = 0; i < ed.briefs.length; i++) t += ed.briefs[i].headline + '. ' + ed.briefs[i].text + ' ';
-    } else if (ed.note) t += ' Why I chose this. ' + ed.note;
-    return t;
+  // Where a story came from: the site's name and, for the lead, its whole address, so
+  // anyone can look the original up. Only real web addresses are shown.
+  function siteOf(url) {
+    var m = /^https?:\/\/(?:www\.)?([^\/?#]+)/i.exec(url || '');
+    return m ? m[1] : '';
+  }
+  function srcLine(name, url, whole) {
+    var site = siteOf(url);
+    if (!name && !site) return '';
+    return '<p class="news-src">' + (whole ? 'Source: ' : '') + esc(name || site) + (name && site ? ' \u00b7 ' + esc(site) : '') + '</p>' +
+      (whole && site ? '<p class="news-url">' + esc(String(url).replace(/^https?:\/\//i, '')) + '</p>' : '');
   }
 
   function openPress(ed, isEarlier) {
@@ -690,12 +694,14 @@
       '<div class="edition-line"><span>' + esc(ed.edition || 'Millerton edition') + '</span><span>' + esc(ed.date) + '</span>' +
       (ed.sample ? '<span class="sample">Sample edition</span>' : '') + '</div><div class="mast-rule"></div></header>' +
       '<div class="news-body"><article><h2>' + esc(ed.headline) + '</h2><div class="cols">' + paras + '</div>' +
-      (ed.source ? '<p class="news-src">Source: ' + esc(ed.source) + '</p>' : '') + '</article>' + pressAside(ed) + '</div>' +
+      srcLine(ed.source, ed.url, true) + '</article>' + pressAside(ed) + '</div>' +
       '<footer class="news-actions">' +
-      (canSpeak() ? '<button type="button" class="btn ink" data-act="readAloud"><span>Read aloud</span></button>' : '') +
+      (ed.loadAudio || ed.audio ? '<button type="button" class="btn ink" data-act="pressListen"><span>Listen</span></button>' : '') +
+      '<button type="button" class="btn ink" data-act="bigPrint"><span>Bigger print</span></button>' +
       (isEarlier ? '' : '<button type="button" class="btn ink-outline" data-act="editions"><span>Earlier editions</span></button>') +
       '</footer></section>';
     showPanel(html, 'center');
+    fitPaper();
     panels.setAttribute('data-press', JSON.stringify({ i: isEarlier ? editions.indexOf(ed) : -1 }));
   }
 
@@ -709,19 +715,53 @@
       '<div class="letter-list">' + (rows || '<p class="empty">The first edition is today\u2019s.</p>') + '</div></section>', 'center');
   }
 
-  var speaking = false;
-  function readAloud(btn) {
-    try {
-      var synth = window.speechSynthesis;
-      if (speaking) { synth.cancel(); speaking = false; btn.querySelector('span').textContent = 'Read aloud'; return; }
-      var at = -1; try { at = JSON.parse(panels.getAttribute('data-press')).i; } catch (e2) { /* today's */ }
-      var text = pressSpeech(at >= 0 && editions[at] ? editions[at] : press);
-      var u = new window.SpeechSynthesisUtterance(text);
-      u.rate = 0.92;
-      u.onend = function () { speaking = false; try { btn.querySelector('span').textContent = 'Read aloud'; } catch (e) { /* gone */ } };
-      synth.cancel(); synth.speak(u);
-      speaking = true; btn.querySelector('span').textContent = 'Stop reading';
-    } catch (e) { btn.style.display = 'none'; }
+  // Listen: the short version of the lead story, recorded each morning in a natural voice.
+  var listen = null;
+  function stopListen() {
+    if (!listen) return;
+    try { listen.audio.pause(); } catch (e) { /* gone */ }
+    listen = null;
+    var b = panels.querySelector('[data-act="pressListen"] span');
+    if (b) b.textContent = 'Listen';
+  }
+  function pressListen(btn) {
+    if (listen) { stopListen(); return; }
+    var at = -1;
+    try { at = JSON.parse(panels.getAttribute('data-press') || '{}').i; } catch (e) { /* today's */ }
+    var ed = at >= 0 && editions[at] ? editions[at] : press;
+    if (!ed) return;
+    var label = btn.querySelector('span'), mine = listen = { audio: null };
+    label.textContent = 'One moment\u2026';
+    Promise.resolve(ed.audio || ed.loadAudio()).then(function (url) {
+      if (listen !== mine) return;                       // she stopped or closed it meanwhile
+      var a = mine.audio = new Audio(url);
+      a.onended = stopListen;
+      a.onerror = function () { stopListen(); label.textContent = 'Could not play it'; };
+      label.textContent = 'Stop';
+      var pr = a.play();
+      if (pr && pr.catch) pr.catch(function () { if (listen === mine) { stopListen(); label.textContent = 'Could not play it'; } });
+    }, function () { if (listen === mine) { listen = null; label.textContent = 'Could not play it'; } });
+  }
+
+  // A long story: the type steps down a little until it fits; past that it scrolls.
+  function fitPaper() {
+    var art = panels.querySelector('.paper-news:not(.big) .news-body article'), cols = art && art.querySelector('.cols');
+    if (!cols) return;
+    cols.style.fontSize = '';
+    for (var px = 29; px > 24 && art.scrollHeight > art.clientHeight + 2; ) { px -= 1; cols.style.fontSize = px + 'px'; }
+  }
+  // Bigger print: the story in one wide column of large type that she can scroll.
+  function bigPrint(btn) {
+    var paper = panels.querySelector('.paper-news');
+    if (!paper) return;
+    var big = !paper.classList.contains('big');
+    paper.classList.toggle('big', big);
+    var cols = paper.querySelector('.cols');
+    if (cols) cols.style.fontSize = '';
+    if (!big) fitPaper();
+    btn.querySelector('span').textContent = big ? 'Smaller print' : 'Bigger print';
+    var body = paper.querySelector('.news-body');
+    if (body) body.scrollTop = 0;
   }
 
   // ---------- taps ----------
@@ -750,7 +790,8 @@
       case 'photo': stopVideo(false); lightbox(openMsg.photos[+t.getAttribute('data-i')]); break;
       case 'closeLight': var lb = panels.querySelector('.lightbox'); if (lb) lb.parentNode.removeChild(lb); break;
       case 'fcTab': openForecast(t.getAttribute('data-k')); break;
-      case 'readAloud': readAloud(t); break;
+      case 'bigPrint': bigPrint(t); break;
+      case 'pressListen': pressListen(t); break;
       case 'editions': openEditions(); break;
       case 'openEdition': openPress(editions[+t.getAttribute('data-i')], true); break;
       case 'pressBack': openEditions(); break;

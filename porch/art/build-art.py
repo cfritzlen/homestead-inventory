@@ -449,6 +449,68 @@ def build_blue(spec):
     return np.concatenate(frames, axis=1)
 
 
+# ---------- Blue eating (from a clip, not the sheet) ----------
+# millerton-porch/motion/blue-eat.mp4 shows her crouched at a saucer on flat green: head
+# up in the first frame, head down in the saucer a little later. Those two frames are cut
+# out of the green, the clip's own saucer is taken away (the porch has its dish), and
+# they become blue-eat: frame 0 head up, frame 1 eating. The frame is wider than her
+# other strips; art.js BLUE_EAT holds the point under her front paws.
+EAT_CLIP = os.path.join(ROOT, 'millerton-porch', 'motion', 'blue-eat.mp4')
+EAT = dict(frames=(0, 41), long=245, fw=340, fh=213, nose_x=332, feet_y=204)
+
+
+def build_blue_eat():
+    cap = cv2.VideoCapture(EAT_CLIP)
+    got = []
+    for i in range(max(EAT['frames']) + 1):
+        ok, im = cap.read()
+        if not ok:
+            raise SystemExit('blue-eat.mp4 is shorter than expected')
+        if i in EAT['frames']:
+            got.append(im[:, :, ::-1].astype(np.float32))
+
+    def green(f):
+        return f[..., 1] - np.maximum(f[..., 0], f[..., 2])
+
+    # the saucer: the second largest thing in the first frame
+    n, lab, st, _ = cv2.connectedComponentsWithStats((green(got[0]) < 60).astype(np.uint8))
+    order = np.argsort(-st[1:, 4]) + 1
+    sx, sy, sw, sh = st[order[1]][:4]
+    sx, sy, sw, sh = sx - 8, sy - 8, sw + 16, sh + 16
+
+    def cut(f):
+        r, b = f[..., 0], f[..., 2]
+        a = 1 - np.clip((green(f) - 25) / 150.0, 0, 1)
+        warm = np.zeros(a.shape, np.uint8)                       # cream saucer, not grey cat
+        warm[sy:sy + sh, sx:sx + sw] = ((r - b > 22) & (r > 150))[sy:sy + sh, sx:sx + sw]
+        a[cv2.dilate(warm, np.ones((5, 5), np.uint8)) > 0] = 0
+        n, lab, st, _ = cv2.connectedComponentsWithStats((a > 0.5).astype(np.uint8))
+        big = 1 + int(np.argmax(st[1:, 4]))
+        a = a * (cv2.dilate((lab == big).astype(np.uint8), np.ones((5, 5), np.uint8)) > 0)
+        rgb = (f - (1 - a[..., None]) * np.array([0, 255, 0], np.float32)) / np.maximum(a, 1e-3)[..., None]
+        rgb[..., 1] = np.minimum(rgb[..., 1], np.maximum(rgb[..., 0], rgb[..., 2]) + 2)   # no green left in the fur
+        return np.dstack([np.clip(rgb, 0, 255), a * 255]).astype(np.float32)
+
+    cuts = [cut(f) for f in got]
+    solid = [c[..., 3] > 128 for c in cuts]
+    ys, xs = np.where(solid[0] | solid[1])
+    x0, x1, y1 = xs.min(), xs.max(), ys.max()
+    k = EAT['long'] / float(x1 - x0 + 1)
+    nose = np.where(solid[1])[1].max()                            # her nose, head down
+    frames = []
+    for c in cuts:
+        h, w = c.shape[:2]
+        small = resize_pm(c, (int(round(w * k)), int(round(h * k))))
+        cell = np.zeros((EAT['fh'], EAT['fw'], 4), np.float32)
+        dx = EAT['nose_x'] - int(round(nose * k))
+        dy = EAT['feet_y'] - int(round(y1 * k))
+        yy, xx = np.where(small[..., 3] > 0)
+        ok = (yy + dy >= 0) & (yy + dy < EAT['fh']) & (xx + dx >= 0) & (xx + dx < EAT['fw'])
+        cell[yy[ok] + dy, xx[ok] + dx] = small[yy[ok], xx[ok]]
+        frames.append(cell)
+    return np.concatenate(frames, axis=1)
+
+
 # ---------- the pond's animals ----------
 # They are far off, on the lawn and the water behind the porch, so they are stored at
 # the size they are shown at there, measured against the far Yeti (57 px long) and the
@@ -727,6 +789,9 @@ def main():
         pair_out(front, 'dish-front', 90, 86)
         pair_out(make_treat(), 'treat', 92, 88)
         print('drawn dish', back.shape[1], 'x', back.shape[0], 'and treat')
+    if wanted('blue-eat') and os.path.exists(EAT_CLIP):
+        pair_out(build_blue_eat(), 'blue-eat', 88, 82)
+        print('clip blue-eat', EAT['fw'], 'x', EAT['fh'])
     if wanted('biscuit'):
         pair_out(make_treat(BISCUIT), 'biscuit', 92, 88)
         print('drawn biscuit', BISCUIT)
