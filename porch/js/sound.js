@@ -8,14 +8,15 @@
     - a few soft ticks when treats drop into Blue's dish (MP.sound.treats())
     - on the kids' play porch: two soft rising notes for a pat on Yeti (MP.sound.pat())
       and a small crunch when he has his biscuit (MP.sound.crunch())
-    - weather behind it all: a light breeze, wind in snow, rain, thunder in a storm,
-      crickets on warm clear nights
+    - crickets on warm clear nights
+  There is no wind, rain or thunder: the family wanted the animals only, with no
+  steady hiss behind them. The weather is seen, not heard.
   Rules:
     - nothing plays until the page has been tapped once (browsers require that; the
       frame's own app can lift the rule)
     - quiet hours, 9 PM to 7 AM: everything is much softer
     - while a panel is open (a voice note playing, a reply being recorded, the paper)
-      the background drops away so it is never recorded or talked over
+      the crickets drop away so they are never recorded or talked over
     - silent while the page is hidden
 
   API (all optional, the file wires itself up):
@@ -36,7 +37,7 @@
   try { var saved = JSON.parse(localStorage.getItem('porch-sound') || 'null'); if (saved) { prefs.on = saved.on !== false; if (typeof saved.volume === 'number') prefs.volume = saved.volume; } } catch (e) { /* defaults */ }
 
   var layers = {};          // name -> { gain, want }
-  var ducked = false, quiet = false, thunderAt = 0, cricketTimer = null;
+  var ducked = false, quiet = false, cricketTimer = null;
 
   function ready() { return !!ctx && ctx.state === 'running' && prefs.on; }
 
@@ -47,7 +48,7 @@
         ctx = new Ctx();
         master = ctx.createGain(); master.gain.value = 0; master.connect(ctx.destination);
         amb = ctx.createGain(); amb.gain.value = 1; amb.connect(master);
-        // two seconds of soft noise, looped, feeds wind and rain
+        // two seconds of soft noise, used only for the short crunch of Yeti's biscuit
         noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
         var d = noiseBuf.getChannelData(0), last = 0;
         for (var i = 0; i < d.length; i++) { var w = Math.random() * 2 - 1; last = (last + 0.04 * w) / 1.04; d[i] = w * 0.5 + last * 6; }
@@ -65,30 +66,7 @@
     amb.gain.setTargetAtTime(ducked ? 0 : 1, ctx.currentTime, 0.25);
   }
 
-  function noise() { var s = ctx.createBufferSource(); s.buffer = noiseBuf; s.loop = true; s.start(); return s; }
-  function lfo(rate, depth, target) {
-    var o = ctx.createOscillator(), g = ctx.createGain();
-    o.frequency.value = rate; g.gain.value = depth; o.connect(g); g.connect(target); o.start();
-  }
-
   function build() {
-    // breeze and wind: band-passed noise that swells and fades by itself
-    function wind(name, freq, q) {
-      var f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = q;
-      var swell = ctx.createGain(); swell.gain.value = 0.6;
-      var g = ctx.createGain(); g.gain.value = 0;
-      noise().connect(f); f.connect(swell); swell.connect(g); g.connect(amb);
-      lfo(0.07, 0.35, swell.gain); lfo(0.031, freq * 0.25, f.frequency);
-      layers[name] = { gain: g, want: 0 };
-    }
-    wind('breeze', 700, 0.6);
-    wind('wind', 520, 1.1);
-    // rain: bright steady hiss
-    var hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 1800;
-    var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 7500;
-    var rg = ctx.createGain(); rg.gain.value = 0;
-    noise().connect(hp); hp.connect(lp); lp.connect(rg); rg.connect(amb);
-    layers.rain = { gain: rg, want: 0 };
     // crickets: a gain the chirp timer feeds
     var cg = ctx.createGain(); cg.gain.value = 0; cg.connect(amb);
     layers.crickets = { gain: cg, want: 0 };
@@ -103,16 +81,6 @@
       g.gain.setValueAtTime(0, s); g.gain.linearRampToValueAtTime(0.05, s + 0.012); g.gain.linearRampToValueAtTime(0, s + 0.04);
       o.connect(g); g.connect(layers.crickets.gain); o.start(s); o.stop(s + 0.05);
     }
-  }
-
-  function thunder() {
-    if (!ready() || ducked) return;
-    var t = ctx.currentTime, s = ctx.createBufferSource(); s.buffer = noiseBuf;
-    var f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 260;
-    var g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.5, t + 0.15);
-    g.gain.exponentialRampToValueAtTime(0.12, t + 1.2); g.gain.exponentialRampToValueAtTime(0.0001, t + 4.5);
-    s.connect(f); f.connect(g); g.connect(amb); s.start(t); s.stop(t + 4.6);
   }
 
   // a struck brass bell: a few partials that die away at different speeds
@@ -194,29 +162,20 @@
     }
   }
 
-  // weather and time of day -> how loud each background layer should be
+  // weather and time of day -> whether the crickets sing
   function conditions() {
     if (!ctx || !window.Porch || !window.Porch.getConditions) return;
     var c = window.Porch.getConditions(); if (!c) return;
     var w = c.weather, night = c.sunAltitude < -4, min = c.minutes || 0;
     quiet = min >= 21 * 60 || min < 7 * 60;
-    var want = { breeze: 0.05, wind: 0, rain: 0, crickets: 0 };
-    if (w === 'snow') { want.breeze = 0.03; want.wind = 0.07; }
-    else if (w === 'rain') { want.rain = 0.07; want.breeze = 0.03; }
-    else if (w === 'storm') { want.rain = 0.11; want.wind = 0.09; }
-    else if (w === 'overcast' || w === 'mist') { want.breeze = 0.07; }
+    var want = { crickets: 0 };
     if (night && (w === 'clear' || w === 'partly') && (c.season === 'summer' || (c.season === 'spring' && c.m >= 5) || (c.season === 'autumn' && c.m === 9))) {
-      want.crickets = 1; want.breeze = 0.02;
+      want.crickets = 1;
     }
     for (var k in layers) {
       layers[k].want = want[k] || 0;
       layers[k].gain.gain.setTargetAtTime(layers[k].want, ctx.currentTime, 2.5);
     }
-    if (w === 'storm' && ready()) {
-      var now = Date.now();
-      if (!thunderAt) thunderAt = now + 8000 + Math.random() * 20000;
-      if (now >= thunderAt) { thunder(); thunderAt = now + 25000 + Math.random() * 45000; }
-    } else thunderAt = 0;
     level();
   }
 
