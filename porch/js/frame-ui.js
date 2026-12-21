@@ -694,10 +694,14 @@
       '<div class="edition-line"><span>' + esc(ed.edition || 'Millerton edition') + '</span><span>' + esc(ed.date) + '</span>' +
       (ed.sample ? '<span class="sample">Sample edition</span>' : '') + '</div><div class="mast-rule"></div></header>' +
       '<div class="news-body"><article><h2>' + esc(ed.headline) + '</h2><div class="cols">' + paras + '</div>' +
+      (ed.short ? '<p class="short-take">' + esc(ed.short) + '</p>' : '') +
       srcLine(ed.source, ed.url, true) + '</article>' + pressAside(ed) + '</div>' +
       '<footer class="news-actions">' +
       (ed.loadAudio || ed.audio ? '<button type="button" class="btn ink" data-act="pressListen"><span>Listen</span></button>' : '') +
-      '<button type="button" class="btn ink" data-act="bigPrint"><span>Bigger print</span></button>' +
+      (ed.short ? '<button type="button" class="btn ink" data-act="pressShort"><span>Short version</span></button>' : '') +
+      '<span class="zoom"><button type="button" class="btn ink" data-act="zoomOut" aria-label="Smaller text" disabled><span>\u2212</span></button>' +
+      '<span class="zoom-word">Text size</span>' +
+      '<button type="button" class="btn ink" data-act="zoomIn" aria-label="Bigger text"><span>+</span></button></span>' +
       (isEarlier ? '' : '<button type="button" class="btn ink-outline" data-act="editions"><span>Earlier editions</span></button>') +
       '</footer></section>';
     showPanel(html, 'center');
@@ -743,6 +747,20 @@
     }, function () { if (listen === mine) { listen = null; label.textContent = 'Could not play it'; } });
   }
 
+  // Short version: the same story in a few plain sentences, in large type, in place of
+  // the whole story. The button then offers the whole story back.
+  function pressShort(btn) {
+    var paper = panels.querySelector('.paper-news');
+    if (!paper) return;
+    var on = !paper.classList.contains('short');
+    paper.classList.toggle('short', on);
+    btn.querySelector('span').textContent = on ? 'Whole story' : 'Short version';
+    var body = paper.querySelector('.news-body'), art = paper.querySelector('.news-body article');
+    if (body) body.scrollTop = 0;
+    if (art) art.scrollTop = 0;
+    if (!on) fitPaper();
+  }
+
   // A long story: the type steps down a little until it fits; past that it scrolls.
   function fitPaper() {
     var art = panels.querySelector('.paper-news:not(.big) .news-body article'), cols = art && art.querySelector('.cols');
@@ -750,18 +768,23 @@
     cols.style.fontSize = '';
     for (var px = 29; px > 24 && art.scrollHeight > art.clientHeight + 2; ) { px -= 1; cols.style.fontSize = px + 'px'; }
   }
-  // Bigger print: the story in one wide column of large type that she can scroll.
-  function bigPrint(btn) {
+  // Text size: + and - step the story's type up and down. Step 0 is the newspaper page
+  // (two columns, everything in view); from step 1 up it is one wide column of larger
+  // type that she scrolls.
+  var ZOOM = [0, 0.8, 1, 1.25, 1.55];
+  function zoom(by) {
     var paper = panels.querySelector('.paper-news');
     if (!paper) return;
-    var big = !paper.classList.contains('big');
-    paper.classList.toggle('big', big);
+    var at = Math.max(0, Math.min(ZOOM.length - 1, (+paper.getAttribute('data-zoom') || 0) + by));
+    paper.setAttribute('data-zoom', at);
+    paper.classList.toggle('big', at > 0);
+    paper.style.setProperty('--z', ZOOM[at] || 1);
+    var out = paper.querySelector('[data-act="zoomOut"]'), inn = paper.querySelector('[data-act="zoomIn"]');
+    if (out) out.disabled = at === 0;
+    if (inn) inn.disabled = at === ZOOM.length - 1;
     var cols = paper.querySelector('.cols');
     if (cols) cols.style.fontSize = '';
-    if (!big) fitPaper();
-    btn.querySelector('span').textContent = big ? 'Smaller print' : 'Bigger print';
-    var body = paper.querySelector('.news-body');
-    if (body) body.scrollTop = 0;
+    if (at === 0) fitPaper();
   }
 
   // ---------- taps ----------
@@ -790,7 +813,9 @@
       case 'photo': stopVideo(false); lightbox(openMsg.photos[+t.getAttribute('data-i')]); break;
       case 'closeLight': var lb = panels.querySelector('.lightbox'); if (lb) lb.parentNode.removeChild(lb); break;
       case 'fcTab': openForecast(t.getAttribute('data-k')); break;
-      case 'bigPrint': bigPrint(t); break;
+      case 'zoomIn': zoom(1); break;
+      case 'zoomOut': zoom(-1); break;
+      case 'pressShort': pressShort(t); break;
       case 'pressListen': pressListen(t); break;
       case 'editions': openEditions(); break;
       case 'openEdition': openPress(editions[+t.getAttribute('data-i')], true); break;
