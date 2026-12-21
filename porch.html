@@ -240,7 +240,7 @@
     function draw() {
       box.innerHTML = '<h4>Time of day</h4>' + row('time', TIMES) + '<h4>Season</h4>' + row('season', SEASONS) + '<h4>Weather</h4>' + row('weather', WEATHERS) +
         '<h4>Yeti</h4>' + row('yeti', YETI) + '<h4>Blue</h4>' + row('blue', BLUE) + '<h4>Cardinal</h4><div class="row"><button data-g="note">Send a pretend note</button><button data-g="video">Send a pretend video</button><button data-g="videoTall">\u2026an upright one</button></div>' +
-        '<h4>Pollyanna Press</h4><div class="row"><button data-g="paper">Show a sample paper</button><button data-g="fetch">Write today\u2019s paper now</button><button data-g="voice">Record today\u2019s short version</button></div><p id="simPress"></p>' +
+        '<h4>Pollyanna Press</h4><div class="row"><button data-g="paper">Show a sample paper</button><button data-g="fetch">Write today\u2019s paper now</button><button data-g="voice">Record today\u2019s paper</button></div><p id="simPress"></p>' +
         '<div class="row" style="margin-top:12px"><button data-g="real">Back to real time and weather</button></div>' +
         '<p>Pretend only. Nothing here is saved or sent to anyone.</p>';
     }
@@ -299,7 +299,7 @@
           if (r.error) { say('Could not record it. The voice key may not be set up yet.'); return; }
           say('Being recorded. Open the paper again in a minute for the Listen button.');
           var again = function () { pressShown = null; loadPress(); };
-          setTimeout(again, 30000); setTimeout(again, 60000);
+          setTimeout(again, 30000); setTimeout(again, 60000); setTimeout(again, 120000);
         }, function () { say('Could not ask. Check the connection.'); });
         return;
       }

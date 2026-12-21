@@ -168,13 +168,14 @@
     return DAYS[dt.getDay()] + ', ' + MONTHS[dt.getMonth()] + ' ' + dt.getDate();
   }
   async function press() {
-    var r = await global.Auth.client.from('porch_press').select('id,edition_date,headline,body,source_name,source_url,briefs,short_text,audio_path')
+    var later = function (p) { return p ? function () { return fetchUrl(p); } : null; };   // a recording, fetched when asked for
+    var r = await global.Auth.client.from('porch_press').select('id,edition_date,headline,body,source_name,source_url,briefs,short_text,audio_path,audio_full_path')
       .eq('household_id', hh).eq('status', 'published').order('edition_date', { ascending: false }).limit(8);
     if (r.error) throw r.error;
     return (r.data || []).map(function (e) {
       return { id: e.id, day: e.edition_date, date: pressDate(e.edition_date), edition: 'Millerton edition', headline: e.headline,
                body: e.body || [], source: e.source_name || '', url: e.source_url || '',
-               short: e.short_text || '', loadAudio: e.audio_path ? (function (p) { return function () { return fetchUrl(p); }; })(e.audio_path) : null,
+               short: e.short_text || '', loadAudio: later(e.audio_path), loadAudioFull: later(e.audio_full_path),
                briefs: (e.briefs || []).map(function (b) { return { headline: b.headline, text: b.text, source: b.source_name || '', url: b.source_url || '' }; }) };
     });
   }
@@ -182,7 +183,7 @@
   function pressNow(force) {
     return global.Auth.client.functions.invoke('pollyanna-press', { body: { force: !!force } });
   }
-  // Asks for today's short version to be recorded (the paper is already out).
+  // Asks for today's paper to be recorded, the short version and the whole story (the paper is already out).
   function pressVoice() {
     return global.Auth.client.functions.invoke('pollyanna-press', { body: { voice: true } });
   }
