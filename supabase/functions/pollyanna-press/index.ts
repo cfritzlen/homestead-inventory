@@ -19,12 +19,17 @@
 // Env / secrets:
 //   SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY  — auto-provided
 //   ANTHROPIC_API_KEY                        — already set for ai-extract
+//   ELEVENLABS_API_KEY                       — optional: with it, the short version is
+//                                              also recorded in a natural voice
+//   PRESS_VOICE_ID                           — optional: which ElevenLabs voice reads it
 //   PRESS_MODEL                              — optional, default claude-opus-5-5
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const MODEL = Deno.env.get('PRESS_MODEL') || 'claude-opus-5-5';
 const ANTHROPIC_API_KEY = Deno.env.get('ANTHROPIC_API_KEY') || '';
+const VOICE_KEY = Deno.env.get('ELEVENLABS_API_KEY') || '';
+const VOICE_ID = Deno.env.get('PRESS_VOICE_ID') || 'JBFqnCBsd6RMkjVDRZzb';
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!;
 const SERVICE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 const TZ = 'America/New_York';
@@ -132,8 +137,9 @@ const EDITION_SCHEMA = {
     ok: { type: 'boolean' },
     lead: { ...STORY, properties: { ...STORY.properties, paragraphs: { type: 'array', items: { type: 'string' } } }, required: [...STORY.required, 'paragraphs'] },
     briefs: { type: 'array', items: { ...STORY, properties: { ...STORY.properties, text: { type: 'string' } }, required: [...STORY.required, 'text'] } },
+    short: { type: 'string' },
   },
-  required: ['ok', 'lead', 'briefs'],
+  required: ['ok', 'lead', 'briefs', 'short'],
   additionalProperties: false,
 };
 async function write(today: string, notes: string, recent: string[]) {
@@ -151,6 +157,7 @@ How to write it:
 - Warm, plain newspaper prose, read aloud easily. Short sentences. No exclamation marks, no puns in the headlines, no moral at the end.
 - Lead: a headline of at most nine words, then four paragraphs, 190 to 230 words in all.
 - Short items: a headline of at most seven words and one or two sentences, 40 words at most.
+- short: the lead story told again to be listened to, by her or by young children, in 70 to 100 words. Simple words a six-year-old knows, short sentences, the same facts and no new ones, nothing frightening. Explain any hard word in passing. Write numbers the way they are said aloud. No headline, no greeting, no question to the listener.
 - source_name is the outlet as readers know it (for example "Associated Press"). source_url is the page address exactly as it appears in the notes.
 
 <notes>
@@ -226,11 +233,58 @@ async function makeEdition(today: string, recent: string[], step: (s: string) =>
       headline: clean(b.headline, 100), text: clean(b.text, 400),
       source_name: clean(b.source_name, 80), source_url: clean(b.source_url, 500),
     })).filter((b: any) => b.headline && b.text),
+    short_text: clean(draft.short, 900) || null,
     model: MODEL,
   };
 }
 
 // Writes today's paper for the given families (one search serves them all).
+// The short version, read by a natural voice (ElevenLabs), as an MP3.
+async function speak(text: string): Promise<Uint8Array> {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 60_000);
+  try {
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${VOICE_ID}?output_format=mp3_44100_64`, {
+      method: 'POST',
+      headers: { 'xi-api-key': VOICE_KEY, 'content-type': 'application/json' },
+      body: JSON.stringify({ text, model_id: 'eleven_multilingual_v2', voice_settings: { stability: 0.55, similarity_boost: 0.75, speed: 0.92 } }),
+      signal: ctl.signal,
+    });
+    if (!res.ok) throw new Error(`The voice service said ${res.status}: ${clean(await res.text(), 200)}`);
+    const bytes = new Uint8Array(await res.arrayBuffer());
+    if (bytes.length < 2000) throw new Error('The voice service sent back an empty recording');
+    return bytes;
+  } finally { clearTimeout(t); }
+}
+
+// Records the short version and files it for each family. Returns the path, or throws.
+async function record(ids: string[], date: string, headline: string, short: string): Promise<Record<string, string>> {
+  const mp3 = await speak(`${headline}. ${short}`);
+  const paths: Record<string, string> = {};
+  for (const id of ids) {
+    const path = `${id}/press/${date}.mp3`;
+    const { error } = await supa.storage.from('porch').upload(path, mp3, { contentType: 'audio/mpeg', upsert: true });
+    if (error) throw new Error(`Saving the recording failed: ${error.message}`);
+    paths[id] = path;
+  }
+  return paths;
+}
+
+// A family member asked for today's short version to be recorded (the paper is already out).
+async function recordOnly(id: string, date: string) {
+  try {
+    const { data: row } = await supa.from('porch_press').select('headline, short_text').eq('household_id', id).eq('edition_date', date).maybeSingle();
+    if (!row?.short_text) throw new Error('Today\'s paper has no short version to record');
+    const paths = await record([id], date, row.headline, row.short_text);
+    await supa.from('porch_press').update({ audio_path: paths[id] }).eq('household_id', id).eq('edition_date', date);
+    await supa.from('porch_press_settings').update({ last_run_at: new Date().toISOString(), last_error: null }).eq('household_id', id);
+  } catch (e) {
+    const why = clean((e as Error)?.message || e, 500);
+    console.error(`pollyanna-press: recording for ${date} failed: ${why}`);
+    await supa.from('porch_press_settings').update({ last_run_at: new Date().toISOString(), last_error: why }).eq('household_id', id);
+  }
+}
+
 async function run(households: { household_id: string; hold: boolean }[], date: string, long: string) {
   const ids = households.map((h) => h.household_id);
   // Each stage leaves a note, so a run that is cut short still says how far it got.
@@ -247,10 +301,17 @@ async function run(households: { household_id: string; hold: boolean }[], date: 
       for (const b of (p.briefs || [])) if (b?.headline) recent.push(b.headline);
     }
     const edition = await makeEdition(long, [...new Set(recent)].slice(0, 40), step);
-    const rows = households.map((h) => ({ ...edition, household_id: h.household_id, edition_date: date, status: h.hold ? 'held' : 'published' }));
+    // The recording is a nicety: if it fails, the paper still goes out, and the reason is kept.
+    let paths: Record<string, string> = {}, voiceTrouble: string | null = null;
+    if (VOICE_KEY && edition.short_text) {
+      await step('recording the short version');
+      try { paths = await record(ids, date, edition.headline, edition.short_text); }
+      catch (e) { voiceTrouble = `The paper is out, but the recording failed: ${clean((e as Error)?.message || e, 300)}`; }
+    }
+    const rows = households.map((h) => ({ ...edition, household_id: h.household_id, edition_date: date, status: h.hold ? 'held' : 'published', audio_path: paths[h.household_id] || null }));
     const { error } = await supa.from('porch_press').upsert(rows, { onConflict: 'household_id,edition_date' });
     if (error) throw new Error(error.message);
-    await supa.from('porch_press_settings').update({ last_run_at: new Date().toISOString(), last_error: null }).in('household_id', ids);
+    await supa.from('porch_press_settings').update({ last_run_at: new Date().toISOString(), last_error: voiceTrouble }).in('household_id', ids);
     console.log(`pollyanna-press: ${date} written for ${ids.length} famil${ids.length === 1 ? 'y' : 'ies'}: ${edition.headline}`);
   } catch (e) {
     const why = clean((e as Error)?.message || e, 500);
@@ -279,6 +340,11 @@ Deno.serve(async (req) => {
       const { data: membership } = await supa.from('household_members').select('household_id')
         .eq('user_id', caller.user.id).limit(1).maybeSingle();
       if (!membership) return json({ error: 'no household' }, 403);
+      if (body.voice === true) {                       // only record today's short version
+        if (!VOICE_KEY) return json({ error: 'no ELEVENLABS_API_KEY' }, 400);
+        (globalThis as any).EdgeRuntime.waitUntil(recordOnly(membership.household_id, date));
+        return json({ started: true, date, voice: true }, 202);
+      }
       q = q.eq('household_id', membership.household_id);
       force = body.force === true;
     }

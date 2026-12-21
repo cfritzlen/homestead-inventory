@@ -1239,7 +1239,8 @@
   // MP.scene.blue.debug('visit' | 'sit' | 'pass' | 'treats', side) runs one now ('sit'
   // and 'pass': a visit with or without the stop; side 'left' or 'right': where from).
   var blue = (function () {
-    var POSE = { side: 0, three: 1, front: 2, dip: 3, eat: 4 };   // frames of blue-sit
+    var POSE = { side: 0, three: 1, front: 2 };   // frames of blue-sit
+    var EAT = { dip: 0, eat: 1 };                  // frames of blue-eat: crouched, head up and head down
     var OFF_L = -180, OFF_R = 2100;      // out of the picture on either side
     var STRIDE = 165, WALK_FPS = 7;      // stage px a walk cycle (6 frames), so feet do not slide
     var SIT_X = [950, 1000];             // where she stops to sit: the near end of the blanket
@@ -1251,13 +1252,14 @@
 
     function item(k) {
       if (items[k]) return items[k];
-      var name = k === 'walk' ? 'blue-walk' : 'blue-sit', d = document.createElement('div'), it = { key: k, el: d };
+      var name = k === 'walk' ? 'blue-walk' : k in EAT ? 'blue-eat' : 'blue-sit', d = document.createElement('div'), it = { key: k, el: d };
       var box = MP.art.stripEl(name);
       d.className = 'bItem';
       d.style.transformOrigin = MP.art.BLUE.footX + 'px 0';
       d.appendChild(box);
       it.strip = player(box, MP.art.STRIPS[name]);
-      if (k !== 'walk') it.strip.show(POSE[k]);
+      if (k in EAT) { d.style.left = MP.art.BLUE.eatDx + 'px'; it.strip.show(EAT[k]); }
+      else if (k !== 'walk') it.strip.show(POSE[k]);
       $.bPose.appendChild(d);
       items[k] = it;
       return it;
