@@ -188,6 +188,30 @@
     return global.Auth.client.functions.invoke('pollyanna-press', { body: { voice: true } });
   }
 
-  global.PorchData = { init: init, watch: watch, landed: landed, opened: opened, hello: hello,
+  // The calendar: her own days (visits, birthdays, appointments). Holidays are
+  // worked out on the porch and are not kept here. A yearly day is kept from any
+  // year; the rest from the start of last month on.
+  function cal() { return global.Auth.client.from('porch_calendar'); }
+  function calItem(r) { return { id: r.id, date: r.on_date, title: r.title, kind: r.kind, yearly: !!r.yearly }; }
+  async function calendar() {
+    var d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1);
+    var from = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-01';
+    var r = await cal().select('id,on_date,title,kind,yearly').eq('household_id', hh)
+      .or('yearly.eq.true,on_date.gte.' + from).order('on_date', { ascending: true }).limit(500);
+    if (r.error) throw r.error;
+    return (r.data || []).map(calItem);
+  }
+  async function calendarAdd(item) {
+    var r = await cal().insert({ household_id: hh, on_date: item.date, title: String(item.title).slice(0, 80),
+                                 kind: item.kind || 'other', yearly: !!item.yearly }).select('id,on_date,title,kind,yearly').single();
+    if (r.error) throw r.error;
+    return calItem(r.data);
+  }
+  async function calendarRemove(id) {
+    var r = await cal().delete().eq('household_id', hh).eq('id', id);
+    if (r.error) throw r.error;
+  }
+
+  global.PorchData = { calendar: calendar, calendarAdd: calendarAdd, calendarRemove: calendarRemove, init: init, watch: watch, landed: landed, opened: opened, hello: hello,
                        voiceReply: voiceReply, letters: letters, open: ready, press: press, pressNow: pressNow, pressVoice: pressVoice };
 })(window);

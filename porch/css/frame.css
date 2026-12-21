@@ -581,3 +581,62 @@ body.play-only #letterbox, body.play-only #wx { pointer-events: none !important;
 .zoom .btn { display: inline-block; vertical-align: middle; flex: none; width: 104px; min-width: 0; padding: 0; font-size: 88px; font-weight: 700; line-height: 1; }
 .zoom .btn[disabled] { opacity: 0.35; }
 .zoom-word { display: inline-block; vertical-align: middle; margin: 0 18px; font-family: 'Cormorant Garamond', Georgia, serif; font-size: 36px; font-variant: small-caps; letter-spacing: 1px; color: #231d14; }
+
+/* ---------- the calendar (a tap on the clock) ---------- */
+#clock.tappable { pointer-events: auto; cursor: pointer; padding: 20px 26px; margin: -20px -26px; }
+body.play-only #clock { pointer-events: none !important; cursor: default; }
+#clockNote {
+  font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-style: italic; font-size: 42px; margin-top: 8px;
+  max-width: 980px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: #f6dc97;
+}
+#clockNote:empty { display: none; }
+.letters.calendar { left: 110px; right: 110px; padding: 38px 50px 30px; }
+.cal-head { display: flex; align-items: center; justify-content: center; }
+.cal-head h2 { margin: 0 40px; min-width: 760px; font-size: 80px; }
+.cal-nav {
+  width: 104px; height: 104px; border-radius: 50%; border: 3px solid #1f3a2b; background: transparent; color: #1f3a2b;
+  font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 84px; line-height: 0.8; padding: 0 0 14px; cursor: pointer;
+}
+.cal-week { display: flex; margin: 12px 0 2px; }
+.cal-week span { flex: 1 1 0; text-align: center; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 34px; color: #4c4434; }
+.cal-grid { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+.cal-row { flex: 1 1 0; min-height: 0; display: flex; }
+.cal-day {
+  display: block; flex: 1 1 0; min-width: 0; margin: 4px; padding: 6px 12px 4px; border-radius: 12px; border: 2px solid #d9c9a0;
+  background: #fbf6e8; color: #1f3a2b; text-align: left; font: inherit; cursor: pointer; overflow: hidden;
+}
+.cal-day.blank { background: transparent; border-color: transparent; cursor: default; }
+.cal-day.has { border-color: #b38f45; }
+.cal-day.today { background: #1f3a2b; color: #f6eedb; border-color: #1f3a2b; }
+.cd-n { display: block; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 44px; line-height: 1; }
+.cd-h, .cd-i, .cd-more { display: block; font-size: 25px; line-height: 1.16; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cd-h { font-style: italic; color: #7a4f10; }
+.cd-i { font-weight: 600; color: #8c1c23; }
+.cd-more { color: #4c4434; }
+.cal-day.today .cd-h { color: #f1cf6f; }
+.cal-day.today .cd-i, .cal-day.today .cd-more { color: #fff6ea; }
+.cal-foot { text-align: center; font-size: 30px; font-style: italic; color: #3b4a3e; margin: 8px 0 0; }
+.cal-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin-top: 18px; }
+.cal-hol { text-align: center; font-size: 52px; font-style: italic; color: #7a4f10; margin: 10px 0 14px; }
+.cal-item { display: flex; align-items: center; min-height: 124px; padding: 0 16px; border-bottom: 2px solid #d9c9a0; }
+.ci-text { flex: 1 1 auto; min-width: 0; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 54px; line-height: 1.05; }
+.ci-text small { display: block; font-family: inherit; font-weight: 500; font-style: italic; font-size: 32px; color: #4c4434; }
+.cal-item .btn { flex: 0 0 auto; min-height: 92px; padding: 0 34px; font-size: 42px; margin-left: 20px; }
+.cal-add-h { text-align: center; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 46px; margin: 16px 0 14px; }
+.cal-kinds { display: flex; }
+.cal-kinds .btn { flex: 1 1 0; min-width: 0; margin: 0 8px; padding: 0 8px; font-size: 44px; }
+.cal-when { text-align: center; font-size: 44px; font-style: italic; color: #3b4a3e; margin: 6px 0 0; }
+.cal-ask { text-align: center; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 56px; margin: 34px 0 18px; }
+.cal-entry { display: flex; align-items: center; }
+.cal-input {
+  flex: 1 1 auto; min-width: 0; height: 124px; box-sizing: border-box; padding: 0 32px; border: 3px solid #1f3a2b; border-radius: 18px;
+  background: #fffdf6; color: #1f3a2b; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 64px;
+}
+.cal-entry .btn { flex: 0 0 auto; margin-left: 18px; min-height: 124px; }
+.cal-chips { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 22px; }
+.cal-chip {
+  min-height: 88px; padding: 0 40px; margin: 6px 8px; border-radius: 44px; border: 3px solid #1f3a2b; background: transparent; color: #1f3a2b;
+  font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 44px; cursor: pointer;
+}
+.cal-note { text-align: center; font-size: 36px; font-style: italic; color: #3b4a3e; margin: 22px 0 0; }
+.cal-msg { text-align: center; font-size: 40px; color: #8c1c23; min-height: 48px; margin: 20px 0 0; }
