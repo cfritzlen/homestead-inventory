@@ -291,11 +291,16 @@ async function recordBoth(ids: string[], date: string, headline: string, short: 
   return trouble.length ? trouble.join('; ') : null;
 }
 
-// A family member asked for today's recordings to be made (the paper is already out).
-async function recordOnly(id: string, date: string) {
+// A family member asked for the recordings to be made (the paper is already out).
+// It records the newest edition, the one on the porch, which is yesterday's
+// until today's has been written.
+async function recordOnly(id: string, today: string) {
+  let date = today;
   try {
-    const { data: row } = await supa.from('porch_press').select('headline, short_text, body').eq('household_id', id).eq('edition_date', date).maybeSingle();
-    if (!row) throw new Error('There is no paper today to record');
+    const { data: row } = await supa.from('porch_press').select('edition_date, headline, short_text, body').eq('household_id', id)
+      .order('edition_date', { ascending: false }).limit(1).maybeSingle();
+    if (!row) throw new Error('There is no paper yet to record');
+    date = row.edition_date;
     const trouble = await recordBoth([id], date, row.headline, row.short_text, row.body || []);
     if (trouble) throw new Error(`The recording failed for ${trouble}`);
     await supa.from('porch_press_settings').update({ last_run_at: new Date().toISOString(), last_error: null }).eq('household_id', id);
@@ -370,7 +375,7 @@ Deno.serve(async (req) => {
       const { data: membership } = await supa.from('household_members').select('household_id')
         .eq('user_id', caller.user.id).limit(1).maybeSingle();
       if (!membership) return json({ error: 'no household' }, 403);
-      if (body.voice === true) {                       // only record today's paper
+      if (body.voice === true) {                       // only record the newest paper
         if (!VOICE_KEY) return json({ error: 'no ELEVENLABS_API_KEY' }, 400);
         (globalThis as any).EdgeRuntime.waitUntil(recordOnly(membership.household_id, date));
         return json({ started: true, date, voice: true }, 202);
