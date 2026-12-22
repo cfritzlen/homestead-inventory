@@ -33,7 +33,9 @@ FW, FH, FOOT = 190, 150, (80, 136)
 BIRDS = {
     'chickadee':   ('black-capped-chickadee', 80),
     'titmouse':    ('tufted-titmouse', 88),
-    'nuthatch':    ('bird-nuthatch', 84),
+    # its first pose is painted clinging head-down, as nuthatches do on a trunk; on a
+    # perch that reads wrong, so the settled pose stands in for it
+    'nuthatch':    ('white-breasted-nuthatch', 84, [3, 1, 2, 3]),
     'downy':       ('downy-woodpecker', 92),
     'bluejay':     ('blue-jay', 132),
     'goldfinch':   ('american-goldfinch-summer', 78),
@@ -83,8 +85,10 @@ def feet_x(c):
     return float(np.median(xs)) if xs else w * 0.4
 
 
-def bird_strip(src, length):
+def bird_strip(src, length, order=None):
     ps = poses(B.load(src))
+    if order:
+        ps = [ps[i] for i in order]
     k = length / ps[0].shape[1]
     frames = []
     for i, c in enumerate(ps):
@@ -137,13 +141,14 @@ def main():
     only = set(sys.argv[1:])
     if not only or 'feeder' in only:
         feeder()
-    for key, (src, length) in BIRDS.items():
+    for key, val in BIRDS.items():
+        src, length, order = val[0], val[1], (val[2] if len(val) > 2 else None)
         if only and key not in only:
             continue
         if not os.path.exists(os.path.join(B.SRC, src + '.png')):
             print('bird', key, '- no painting yet (%s.png)' % src)
             continue
-        pair_out(bird_strip(src, length), 'bird-' + key)
+        pair_out(bird_strip(src, length, order), 'bird-' + key)
         print('bird', key, length)
 
 
