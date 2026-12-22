@@ -1632,6 +1632,8 @@
     function fits(kind, how) {
       var day = alt > 1, snowing = weather === 'snow';
       if (kind === 'flock') return !!view && alt > -2 && weather !== 'storm';   // out all day, rain or shine
+      // the chickens: out by day on open ground; they keep in for rain, falling snow and snow cover
+      if (kind === 'chickens') return !!view && day && weather !== 'rain' && weather !== 'storm' && !snowing && view !== 'winter';
       if (!view || weather === 'rain' || weather === 'storm') return false;
       if (how === 'swim') return !!V().swim;
       if (how === 'walk') return day && !yeti.away() && !bird.isHere();
@@ -1646,7 +1648,7 @@
     }
     // the ways a kind can come now, the usual one first
     function ways(kind) {
-      var w = kind === 'ducks' || kind === 'geese' ? ['swim', 'walk'] : kind === 'feeder' || kind === 'flock' || KINDS.indexOf(kind) >= 0 ? ['only'] : [];
+      var w = kind === 'ducks' || kind === 'geese' ? ['swim', 'walk'] : kind === 'feeder' || kind === 'flock' || kind === 'chickens' || KINDS.indexOf(kind) >= 0 ? ['only'] : [];
       return w.filter(function (h) { return fits(kind, h); });
     }
     // how readily each comes by itself
@@ -1656,7 +1658,7 @@
       if (alt <= -6) return kind === 'deer' && (weather === 'clear' || weather === 'partly') ? 1 : 0;
       // the family's own ducks and geese are the flock (below), out all day: no others
       // turn up by themselves (they still come when asked for, by a play button)
-      if (kind === 'ducks' || kind === 'geese') return 0;
+      if (kind === 'ducks' || kind === 'geese' || kind === 'hen') return 0;   // the hen: see the chickens
       if (kind === 'hen') return 2;
       if (kind === 'deer') return dusk ? 4 : 0.3;
       if (kind === 'heron') return dusk || weather === 'mist' ? 2.5 : 1.5;
@@ -1888,14 +1890,33 @@
     // redraw sixty times a second all day. A bird that changes between water and land
     // walks or swims to the water's edge and goes on from there (the swimming and the
     // walking paintings are separate strips, so one fades into the other at the edge).
+    // A walk in hops: every so often the bird is simply put a little further on (and shown
+    // its next walking frame). Nothing moves between hops, so the page is not animating:
+    // a glide, even a stepped one, keeps the frame redrawing sixty times a second for as
+    // long as it lasts, and with fifty birds out one of them is nearly always walking
+    // (measured on the frame 2026-12-22: 55% of a core and 71 C with glides).
+    async function hop(v, m, x, y, speed, frames, every) {
+      var x0 = m.x, y0 = m.y, d = Math.sqrt((x - x0) * (x - x0) + (y - y0) * (y - y0));
+      if (reduced || d < 1) { m.at(x, y); return; }
+      if (Math.abs(x - x0) > 2) m.face(x > x0 ? 1 : -1);
+      var n = Math.max(1, Math.round(d / speed * 1000 / every));
+      for (var i = 1; i <= n; i++) {
+        await v.sleep(every);
+        if (!v.live) return;
+        m.at(x0 + (x - x0) * i / n, y0 + (y - y0) * i / n);
+        if (frames) m.strip.show(frames[i % frames.length]);
+      }
+      if (frames) m.strip.show(frames[0]);
+    }
     var FLOCK = { ducks: 20, geese: 4 };
+    var FLOCK_S = 0.6;      // shown smaller than they are stored: at full size they looked too big for the far lawn
     async function flock(v) {
       var vw = V(), g = P.graze, birds = [], i;
       var land = { x0: 1170, x1: 1430, y0: vw.bank[1] + 4, y1: Math.max(vw.bank[1] + 12, Math.min(g[2], vw.bank[1] + 34)) };
       var water = vw.swim ? { x0: vw.swim[0] + 20, x1: vw.swim[1] - 20, y0: vw.swim[2] + 4, y1: vw.swim[3] } : null;
       function zone(medium) { return medium === 'water' ? water : land; }
       function put(b, medium, x, y) {
-        var m = v.add($.pondLife, b.kind + (medium === 'water' ? '-swim' : ''), medium === 'water' ? depth(y) : 1);
+        var m = v.add($.pondLife, b.kind + (medium === 'water' ? '-swim' : ''), FLOCK_S * (medium === 'water' ? depth(y) : 1));
         m.at(x, y);
         m.face(Math.random() < 0.5 ? 1 : -1);
         m.strip.show(0);
@@ -1921,19 +1942,14 @@
         return groups;
       }
       function spot(b) {
-        var gr = b.group, z = zone(gr.medium), w = (gr.medium === 'water' ? 24 : 16) + gr.n * (gr.medium === 'water' ? 6 : 4.5), h = gr.medium === 'water' ? 15 : 13;
+        var gr = b.group, z = zone(gr.medium), w = (gr.medium === 'water' ? 18 : 12) + gr.n * (gr.medium === 'water' ? 4.2 : 3.2), h = gr.medium === 'water' ? 13 : 11;
         return [clamp(gr.c.x + rand(-w, w), z.x0, z.x1), clamp(gr.c.y + rand(-h, h), z.y0, z.y1)];
       }
       // a stepped glide to (x, y): walking frames ashore, afloat as it is
       async function move(b, x, y) {
-        var m = b.m, d = Math.sqrt((x - m.x) * (x - m.x) + (y - m.y) * (y - m.y));
-        if (reduced || d < 1) { m.at(x, y); return; }
-        if (Math.abs(x - m.x) > 2) m.face(x > m.x ? 1 : -1);
-        var wet = b.medium === 'water', speed = (b.kind === 'ducks' ? 11 : 13) * (wet ? 0.85 : 1), ms = d / speed * 1000;
-        if (!wet) m.strip.play({ loop: true, from: 0, to: 1, fps: 4 }); else m.strip.show(0);
-        m.go(x, y, ms, 'steps(' + Math.max(1, Math.round(ms / (wet ? 200 : 250))) + ')');
-        await v.sleep(ms);
-        if (v.live && !wet) m.strip.stop(0);
+        var wet = b.medium === 'water', speed = (b.kind === 'ducks' ? 8 : 9.5) * (wet ? 0.85 : 1);
+        if (wet) b.m.strip.show(0);
+        await hop(v, b.m, x, y, speed, wet ? null : [0, 1], wet ? 300 : 260);
       }
       async function travel(b, medium, x, y) {
         if (b.medium !== medium && water) {
@@ -1969,10 +1985,13 @@
         b.busy = true;
         if (b.medium === 'water') {
           if (r < 0.5) {
-            await m.strip.play({ from: 0, to: 2, fps: 3 });
-            if (v.live && Math.random() < 0.3) ring(v, m.x + m.dir * 10 * m.s, m.y + 1, 0.55 * m.s);
+            m.strip.show(1); await v.sleep(320);
+            if (!v.live) return;
+            m.strip.show(2);
             await v.sleep(rand(900, 2400));
-            if (v.live) await m.strip.play({ from: 2, to: 0, fps: 3 });
+            if (!v.live) return;
+            m.strip.show(1); await v.sleep(320);
+            if (v.live) m.strip.show(0);
           } else if (r < 0.68) { m.strip.show(3); await v.sleep(rand(1500, 3500)); if (v.live) m.strip.show(0); }
           else if (r < 0.88) await move(b, clamp(m.x + rand(-24, 24), z.x0, z.x1), clamp(m.y + rand(-4, 4), z.y0, z.y1));
           else m.face(-m.dir);
@@ -1980,7 +1999,7 @@
           if (r < 0.5) {
             m.strip.show(2);
             await v.sleep(rand(400, 900));
-            if (v.live && Math.random() < 0.6) await m.strip.play({ from: 2, to: 3, fps: 2 });
+            if (v.live && Math.random() < 0.6) m.strip.show(3);
             await v.sleep(rand(1200, 3200));
             if (v.live) m.strip.show(0);
           } else if (r < 0.78) await move(b, clamp(m.x + rand(-28, 28), z.x0, z.x1), clamp(m.y + rand(-4, 4), z.y0, z.y1));
@@ -2004,13 +2023,69 @@
         if (!b.busy) moment(b).catch(function () { b.busy = false; });
       }
     }
+    // ---- the chickens ----
+    // The family's thirty or so hens, a loose cluster on the grass by the coop all day,
+    // each pecking about and wandering a few steps; every few minutes the cluster as a
+    // whole drifts along the lawn. Whichever chicken paintings there are get shared out
+    // among them (MP.art.STRIPS names beginning 'hen'), so they do not all look alike.
+    // Small stepped moves, like the flock, to keep the picture frame cool.
+    var CHICKENS = 30, CHICKEN_S = 0.62;
+    async function chickens(v) {
+      var vw = V(), names = Object.keys(MP.art.STRIPS).filter(function (n) { return /^hen(-|$)/.test(n); }), birds = [], i;
+      var z = { x0: 1415, x1: 1690, y0: vw.hen - 6, y1: Math.min(vw.hen + 6, 738) };
+      var c = { x: rand(z.x0 + 70, z.x1 - 70), y: (z.y0 + z.y1) / 2 };
+      function spot() { return [clamp(c.x + rand(-1, 1) * rand(10, 85), z.x0, z.x1), rand(z.y0, z.y1)]; }
+      async function walk(b, x, y) {
+        await hop(v, b.m, x, y, 8, [0, 1, 2], 240);
+      }
+      async function moment(b) {
+        var m = b.m, r = Math.random();
+        b.busy = true;
+        if (r < 0.58) {                              // head down, a few pecks, up again
+          m.strip.show(3); await v.sleep(170);
+          if (!v.live) return;
+          m.strip.show(4); await v.sleep(170);
+          for (var k = int(1, 4); k > 0 && v.live; k--) {
+            m.strip.show(5);
+            await v.sleep(rand(250, 600));
+            if (!v.live) return;
+            m.strip.show(4);
+            await v.sleep(160);
+          }
+          if (v.live) { m.strip.show(3); await v.sleep(220); }
+          if (v.live) m.strip.show(0);
+        } else if (r < 0.88) { var p = spot(); await walk(b, clamp(p[0], m.x - 34, m.x + 34), clamp(p[1], m.y - 4, m.y + 4)); }
+        else m.face(-m.dir);
+        b.busy = false;
+      }
+      for (i = 0; i < CHICKENS; i++) {
+        var m = v.add($.pondLife, names[i % names.length], CHICKEN_S * rand(0.92, 1.08)), p0 = spot();
+        m.at(p0[0], p0[1]);
+        m.face(Math.random() < 0.5 ? 1 : -1);
+        m.strip.show(Math.random() < 0.3 ? 3 : 0);
+        birds.push({ m: m, busy: false });
+      }
+      await ready(birds.map(function (b) { return b.m; }));
+      if (!v.live) return;
+      for (i = 0; i < birds.length; i++) birds[i].m.on(2500);
+      var drift = now() + mins(3, 7);
+      while (v.live) {
+        await v.sleep(rand(1300, 3000) / Math.min(FAST, 3));
+        if (!v.live) return;
+        if (reduced) continue;
+        if (now() > drift) { c.x = rand(z.x0 + 70, z.x1 - 70); drift = now() + mins(3, 7); }   // they follow in their own time
+        var b = birds[int(0, birds.length - 1)];
+        if (!b.busy) moment(b).catch(function () { b.busy = false; });
+      }
+    }
     var flockT = null;
     function flockPlan(ms) {
       clearTimeout(flockT);
       flockT = later(ms, function () {
         flockPlan(20000 / Math.min(FAST, 3));
-        if (quiet || now() < holdUntil || out.flock) return;
-        begin('flock', null, true);
+        if (quiet || now() < holdUntil) return;
+        if (!out.flock) begin('flock', null, true);
+        if (!out.chickens) begin('chickens', null, true);
       });
     }
 
@@ -2244,7 +2319,7 @@
       return cssOK;
     }
 
-    var ROUTINE = { swim: swim, walk: walk, hen: hen, deer: deer, heron: heron, juncos: juncos, leaf: leaf, woodsman: woodsman, feeder: feederBird, flock: flock };
+    var ROUTINE = { swim: swim, walk: walk, hen: hen, deer: deer, heron: heron, juncos: juncos, leaf: leaf, woodsman: woodsman, feeder: feederBird, flock: flock, chickens: chickens };
 
     // ---- coming out ----
     // how: 'swim' or 'walk' to ask for one way; left out, the usual way (walking a
@@ -2288,7 +2363,7 @@
         plan(mins(1, 3));
         if (quiet || now() < holdUntil) return;
         var n = 0;
-        for (var k in out) if (k !== 'leaf' && k !== 'feeder' && k !== 'flock') n++;
+        for (var k in out) if (k !== 'leaf' && k !== 'feeder' && k !== 'flock' && k !== 'chickens') n++;
         if (n >= 2 || (n === 1 && Math.random() > 0.3)) return;   // never busy
         if (alt <= -6 && Math.random() > 0.15) return;            // the night is quiet
         k = pick();
