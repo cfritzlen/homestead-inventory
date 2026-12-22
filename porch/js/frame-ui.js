@@ -149,6 +149,8 @@
     if (c.season) cond.season = c.season;
     if (c.weather) cond.weather = c.weather;
     if ('tempF' in c) cond.tempF = c.tempF;
+    if ('ground' in c) cond.ground = c.ground;           // 'snow', 'bare' or null (not known: go by the calendar)
+    if ('ice' in c) cond.ice = c.ice;                    // the pond: true, false or null
     dirty = true;
   }
 
@@ -156,7 +158,8 @@
     var season = cond.season || A.seasonOf(cond.m);
     var weather = cond.weather || (season === 'winter' ? 'snow' : 'clear');
     var tempF = cond.tempF == null ? estimateTempF(season, weather, cond.minutes) : cond.tempF;
-    return { y: cond.y, m: cond.m, d: cond.d, minutes: cond.minutes, season: season, weather: weather, tempF: tempF, live: cond.live };
+    return { y: cond.y, m: cond.m, d: cond.d, minutes: cond.minutes, season: season, weather: weather, tempF: tempF, live: cond.live,
+             ground: cond.ground || null, ice: cond.ice == null ? null : !!cond.ice };
   }
 
   var lastText = '';

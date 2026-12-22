@@ -180,7 +180,11 @@
     'autumn':    { coop: [1548, 712, 1], shore: [836, 720, 1], far: [1515, 1330, 723],
       swim: [1020, 1490, 602, 634], bank: [1240, 681], heron: [1425, 673], hen: 722 },
     'late-fall': { coop: [1552, 724, 1], shore: [836, 732, 1], far: [1520, 1330, 726],
-      swim: [1020, 1500, 602, 646], bank: [1240, 690], heron: null, hen: 734 }
+      swim: [1020, 1500, 602, 646], bank: [1240, 690], heron: null, hen: 734 },
+    // a winter with no snow on the ground: the late-fall painting with the pond iced over
+    // (made by porch/art/make-frozen.py), so everything stands where it does in late fall
+    'frozen':    { coop: [1552, 724, 1], shore: [836, 732, 1], far: [1520, 1330, 726],
+      swim: null, bank: [1240, 690], heron: null, hen: 734 }
   };
 
   // The pond's animals (scene.js moves them). foot: the point under each animal in its
@@ -225,7 +229,7 @@
   // each season's view. The paintings are cut to BOX by build-art.py (BRANCH_BOX there);
   // the branch sways very slowly about the point where it leaves the frame (origin).
   var BRANCH = { box: [1250, 0, 670, 330], origin: [670, 66] };
-  var BRANCH_FOR = { winter: 'winter', thaw: 'bare', spring: 'spring', summer: 'summer', autumn: 'autumn', 'late-fall': 'bare' };
+  var BRANCH_FOR = { winter: 'winter', thaw: 'bare', spring: 'spring', summer: 'summer', autumn: 'autumn', 'late-fall': 'bare', frozen: 'bare' };
   function branchEl(name) {
     var b = BRANCH.box, d = document.createElement('div');
     d.className = 'branch';
