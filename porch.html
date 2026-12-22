@@ -252,6 +252,29 @@
       if (pick.weather !== 'now') c.weather = pick.weather;
       Porch.setConditions(c);
     }
+    // Play from afar. On Mama K's frame the family can press a button on their phone
+    // (cardinal.html, "Play with her porch") and one thing happens here: Yeti does a move,
+    // Blue comes, a visitor turns up at the pond, or the sky changes for two minutes.
+    // Only the names below are understood; anything else is ignored. A changed time,
+    // season or weather puts itself back, so her clock and sky are never left wrong.
+    var VISITORS = ['ducks', 'geese', 'hen', 'deer', 'heron', 'juncos', 'woodsman'], playBack = null;
+    window.PorchPlay = function (c) {
+      var g = c && c.do, k = c && c.what;
+      try {
+        if (g === 'yeti') return k === 'pat' ? MP.scene.yeti.pet() === 'pat' : (k === 'home' || !!find(YETI, k)) && MP.scene.yeti.debug(k) === k;
+        if (g === 'blue') { if (!find(BLUE, k)) return false; MP.scene.blue.debug(k); return true; }
+        if (g === 'visitor') return VISITORS.indexOf(k) >= 0 && !!MP.scene.animals.show(k);
+        if (g === 'time' || g === 'season' || g === 'weather') {
+          if (!find(g === 'time' ? TIMES : g === 'season' ? SEASONS : WEATHERS, k)) return false;
+          pick[g] = k; apply();
+          clearTimeout(playBack);
+          if (simOn) playBack = setTimeout(function () { pick = { time: 'now', season: 'now', weather: 'now' }; apply(); }, 120000);
+          return true;
+        }
+      } catch (e) { /* not possible just now */ }
+      return false;
+    };
+
     // A pretend video: one of the two tiny sample clips in porch/sample (a wide one and an
     // upright one), fetched whole first, the way a real video reaches the porch.
     var clips = {};

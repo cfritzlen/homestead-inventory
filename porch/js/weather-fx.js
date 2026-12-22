@@ -3,13 +3,16 @@
   Holds: MP.fx.init(canvas, reduced), MP.fx.set(config), MP.fx.pause(bool).
   The canvas is 960x540 drawn under CSS at 1920x1080 (half resolution is plenty for soft
   particles and costs a quarter of the pixels). At most 150 particles, about 30 frames a
-  second, stopped while the page is hidden. With reduced motion, particles hold still.
+  second (MP.fx.rate(n) lowers that), stopped while the page is hidden. With reduced
+  motion, particles hold still.
+  Holds also: MP.fx.rate(perSecond).
 */
 (function () {
   'use strict';
   var MP = window.MP = window.MP || {};
   var cv, ctx, parts = [], cfg = {}, raf = null, last = 0, paused = false, reduced = false, key = '';
   var W = 960, H = 540, MAX = 150;
+  var gap = 0.033; // seconds between drawings; MP.fx.rate(perSecond) changes it
 
   function rand(a, b) { return a + Math.random() * (b - a); }
 
@@ -53,12 +56,17 @@
   function frame(ts) {
     raf = null;
     if (paused || !parts.length) return;
-    var dt = last ? Math.min(0.1, (ts - last) / 1000) : 0.033;
-    if (dt >= 0.03 || !last) { // about 30 fps
+    var dt = last ? Math.min(0.25, (ts - last) / 1000) : gap;
+    if (dt >= gap - 0.003 || !last) { // about 30 fps, or the slower rate a small device asked for
       last = ts;
       draw(reduced ? 0 : dt);
     }
-    if (!reduced) { raf = true; MP.nextFrame(frame); }
+    if (!reduced) {
+      raf = true;
+      // at a slow rate, sleep between drawings instead of waking for every screen refresh
+      if (gap > 0.05) setTimeout(function () { MP.nextFrame(frame); }, gap * 1000 - 20);
+      else MP.nextFrame(frame);
+    }
   }
 
   function draw(dt) {
@@ -109,6 +117,9 @@
       var k = c.weather + '|' + c.fireflies + '|' + c.leaves;
       if (k !== key) { key = k; rebuild(); }
     },
+    // Drawings per second (30 unless told otherwise). The picture frame asks for fewer:
+    // every drawing makes its small processor redraw the whole screen.
+    rate: function (perSecond) { gap = 1 / Math.max(2, Math.min(30, perSecond || 30)); },
     pause: function (on) {
       paused = on;
       if (!on && parts.length && !raf) { last = 0; raf = true; MP.nextFrame(frame); }

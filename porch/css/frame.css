@@ -129,6 +129,10 @@
 #yeti .yItem { position: absolute; left: 0; top: 0; opacity: 0; visibility: hidden; }
 #yeti .yItem.on { opacity: 1; visibility: visible; }
 #yeti .yItem.on.out { opacity: 0; }
+/* On her porch Yeti can be tapped (frame-ui.js): only the picture of him that is showing takes the tap. */
+body:not(.play-only) #yeti .yItem.on { pointer-events: auto; cursor: pointer; }
+/* ...and called in when he is away: a tap on his blanket, or on him far off by the pond */
+body:not(.play-only) #blanket, body:not(.play-only) #farYeti.on .fItem.on { pointer-events: auto; cursor: pointer; }
 /* with reduced motion nothing walks or steps, but he still comes and goes softly */
 body.reduced #yeti .yItem, body.reduced #farYeti { transition: opacity 1.2s ease !important; }
 
@@ -159,6 +163,9 @@ body.reduced #yBiscuit.toss { animation: biscuitShow 0.9s linear !important; }
 #fScale { position: absolute; transform-origin: 0 0; }
 #farYeti .fItem { position: absolute; left: 0; top: 0; visibility: hidden; }
 #farYeti .fItem.on { visibility: visible; }
+/* a stop to sniff on his rounds: he tips nose-down about his feet and noses at the ground */
+#farYeti .fItem.sniff { transform-origin: 66px 92px; animation: farSniff 3.4s ease-in-out; }
+@keyframes farSniff { 0%, 100% { transform: rotate(0deg); } 16% { transform: rotate(13deg); } 32% { transform: rotate(9deg); } 48% { transform: rotate(14deg); } 64% { transform: rotate(10deg); } 82% { transform: rotate(13deg); } }
 
 /* ---------- the cardinal (paintings and strips, swapped by scene.js) ---------- */
 #cardinal { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; visibility: hidden; transform: translate(2100px, 200px); will-change: transform; }
@@ -274,6 +281,9 @@ body.reduced #yBiscuit.toss { animation: biscuitShow 0.9s linear !important; }
 .nb-time { font-size: 40px; color: #f1e6cc; flex: 0 0 auto; }
 #noteBar.kind-postcard .nb-wave, #noteBar.kind-note .nb-wave, #noteBar.kind-video .nb-wave { display: none; }
 #noteBar.kind-video .nb-time { margin-left: auto; }
+/* "2 more waiting": a gold tag sitting on the bar's top edge, so the bar itself stays as it was */
+.nb-more { position: absolute; right: 34px; top: -30px; height: 56px; line-height: 52px; padding: 0 26px; border-radius: 28px; background: #d4ae5f; color: #1f3a2b;
+  border: 2px solid #1f3a2b; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 700; font-size: 38px; white-space: nowrap; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.35); }
 
 /* the paper's ticket, bottom right */
 #ticket {
@@ -380,10 +390,12 @@ body.reduced #yBiscuit.toss { animation: biscuitShow 0.9s linear !important; }
 .pc-corner.right { right: 14px; }
 .pc-corner svg { width: 100%; height: 100%; }
 .pc-stars { position: absolute; right: 230px; top: 44px; display: flex; gap: 18px; align-items: center; }
-.photos { display: flex; gap: 26px; flex: 1 1 auto; min-height: 0; }
-.photo { flex: 1 1 0; padding: 0; border: 8px solid #fffaf0; background: #ddd; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25); cursor: pointer; min-width: 0; overflow: hidden; }
-.photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.postcard.n1 .photo { flex: 0 1 900px; margin: 0 auto; }
+/* Each photo is shown whole, in its own shape: an upright picture stays upright and a wide
+   one stays wide. Nothing is cropped. The frame around a photo takes the photo's shape;
+   only when three wide ones will not fit side by side does a picture get a plain margin. */
+.photos { display: flex; gap: 26px; flex: 1 1 auto; min-height: 0; justify-content: center; }
+.photo { flex: 0 1 auto; padding: 0; border: 8px solid #fffaf0; background: #fffaf0; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.25); cursor: pointer; min-width: 0; overflow: hidden; }
+.photo img { height: 100%; width: auto; max-width: 100%; object-fit: contain; display: block; margin: 0 auto; }
 .pc-words { font-family: 'Caveat', cursive; font-size: 54px; color: #26382c; margin: 16px 0 0; line-height: 1.1; text-align: center; }
 .pc-bottom { display: flex; gap: 30px; align-items: center; margin-top: 26px; }
 .pc-bottom .voice-row { flex: 1 1 auto; display: flex; align-items: center; gap: 22px; background: #1f3a2b; border-radius: 20px; padding: 18px 28px 18px 18px; color: #f6eedb; min-width: 0; overflow: hidden; }
@@ -399,6 +411,13 @@ body.reduced #yBiscuit.toss { animation: biscuitShow 0.9s linear !important; }
 .postcard .ready p, .paper .ready p { color: #1f3a2b; }
 .pc-bottom .ready { display: flex; align-items: center; gap: 24px; }
 .pc-bottom .ready p { margin: 0; font-size: 38px; }
+/* A finished voice note needs the whole row: its two buttons are wider than the space
+   beside the play button, and "Start over" ran off the card. The play row steps aside
+   and the words sit above the buttons. */
+.pc-bottom:has(.ready) .voice-row { display: none; }
+.pc-bottom:has(.ready) .act-area { flex: 1 1 auto; min-width: 0; }
+.pc-bottom:has(.ready) .ready { flex-direction: column; align-items: center; gap: 16px; }
+.pc-bottom:has(.ready) .actions { flex-wrap: wrap; justify-content: center; }
 
 .lightbox { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; background: rgba(8, 10, 12, 0.88); display: flex; align-items: center; justify-content: center; animation: fadeIn 0.4s; }
 .lightbox img { max-width: 1640px; max-height: 960px; border: 12px solid #fffaf0; box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6); }
@@ -436,6 +455,7 @@ body.reduced #yBiscuit.toss { animation: biscuitShow 0.9s linear !important; }
 .video-card .pc-bottom { justify-content: center; margin-top: 22px; }
 .vid-thumbs { display: flex; flex: 0 0 auto; }
 .vid-thumbs .photo { flex: 0 0 132px; width: 132px; height: 112px; border-width: 6px; margin-right: 14px; }
+.vid-thumbs .photo img { width: 100%; object-fit: cover; }   /* small buttons beside a video: these stay filled; a tap shows the whole photo */
 /* an upright clip: it stands at the left, full height, with the words and buttons beside it */
 .video-card.tall .vid-area { position: absolute; left: 60px; top: 40px; bottom: 36px; width: 580px; }
 .video-card.tall h2 { margin: 30px 0 24px 630px; text-align: left; }
@@ -461,6 +481,18 @@ body.reduced #yBiscuit.toss { animation: biscuitShow 0.9s linear !important; }
 .paper-date { font-family: 'Caveat', cursive; font-size: 46px; text-align: right; color: #3a4660; }
 .hand { font-family: 'Caveat', cursive; font-size: 64px; line-height: 80px; margin: 0; color: #1f2c44; white-space: pre-wrap; }
 .hand.sig { text-align: right; margin-top: 10px; }
+
+/* A long note scrolls in its own space (frame-ui.js markLongWords). The pictures and the
+   reply buttons keep their room; the words fade at the bottom while there is more to read. */
+.pc-words, .gp-words, .paper .hand:not(.sig) { overflow-y: auto; -webkit-overflow-scrolling: touch; pointer-events: auto; }
+.pc-words { flex: 0 0 auto; max-height: 250px; }
+.video-card.tall .pc-words { max-height: 430px; }
+.gp-words, .paper .hand:not(.sig) { flex: 0 1 auto; min-height: 120px; }
+.scrolls { padding-right: 22px; -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent); mask-image: linear-gradient(to bottom, #000 72%, transparent); }
+.scrolls.at-end { -webkit-mask-image: none; mask-image: none; }
+.scrolls::-webkit-scrollbar { width: 12px; }
+.scrolls::-webkit-scrollbar-track { background: rgba(120, 100, 60, 0.18); border-radius: 6px; }
+.scrolls::-webkit-scrollbar-thumb { background: #c9a35a; border-radius: 6px; }
 .paper .act-area { margin-top: auto; }
 .paper .actions { flex-direction: row; }
 .paper .actions .btn { flex: 1 1 0; white-space: nowrap; }

@@ -499,6 +499,33 @@
       moves.push(mv);
     });
   }
+  // The same for a slide across the picture: from one whole transform to another (a place
+  // and a size), at a steady pace. Stopped, it stays where it had got to.
+  function moveP(el, t0, t1, ms, who) {
+    el.style.animation = 'none';
+    el.style.transform = t1;
+    if (reduced || ms <= 0 || t0 === t1) return Promise.resolve();
+    void el.offsetWidth;
+    var name = keyRule('mp_' + (t0 + '_' + t1).replace(/[^0-9a-z]+/g, '_'), 'from { transform: ' + t0 + '; } to { transform: ' + t1 + '; }');
+    el.style.animation = name + ' ' + (ms / 1000).toFixed(3) + 's linear forwards';
+    return new Promise(function (res) {
+      var mv = { el: el, done: false, who: who || 'yeti' };
+      function end(t) {
+        if (mv.done) return;
+        mv.done = true;
+        el.removeEventListener('animationend', onEnd);
+        moves = moves.filter(function (m) { return m !== mv; });
+        el.style.transform = t;
+        el.style.animation = 'none';
+        res();
+      }
+      function onEnd(e) { if (e.target === el) end(t1); }
+      mv.stop = function () { end(getComputedStyle(el).transform); };
+      el.addEventListener('animationend', onEnd);
+      later(ms + 800, function () { end(t1); });
+      moves.push(mv);
+    });
+  }
   function stopMoves(who) {
     var m = moves.filter(function (v) { return v.who === (who || 'yeti'); });
     for (var i = 0; i < m.length; i++) m[i].stop();
@@ -522,6 +549,7 @@
     var LIE_STRIP = { ears: 'yeti-ears', headturn: 'yeti-headturn', tail: 'yeti-tail' };
     var UP_STRIP = { getup: 'yeti-getup', walk: 'yeti-walk', sit: 'yeti-sit', stretch: 'yeti-stretch', shake: 'yeti-shake' };
     var UP = { sitting: 'yeti-sitting', lookback: 'yeti-sitting-lookback', snow: 'yeti-snow', rail: 'yeti-standing-rail' };
+    var OFF_L = -1000, offSide = 1;   // out past the left post; which side he last went out of sight on
     var OFF_X = 1960;                 // walked out past the right post, out of the picture
     var STRIDE = 380, WALK_FPS = 9;   // stage px a walk cycle (8 frames), so feet do not slide
     var items = {}, cur = null, z = 1;
@@ -660,13 +688,15 @@
     }
     function walkOut() {
       return walkTo(OFF_X, 1).then(function (x) {
-        if (x >= OFF_X - 1) { where = 'off'; return swap(null, 0); }
+        if (x >= OFF_X - 1) { where = 'off'; offSide = 1; return swap(null, 0); }
       });
     }
     // back onto the blanket from wherever he is (also the start of a message)
     function walkBack(hurry) {
-      if (where === 'off') { X = OFF_X; $.yWalk.style.transform = 'translateX(' + X + 'px)'; }
-      return walkTo(0, -1, hurry).then(function () {
+      // off to the right he comes back the way he went; after his rounds he comes in from the left
+      if (where === 'off') { X = offSide < 0 ? OFF_L : OFF_X; $.yWalk.style.transform = 'translateX(' + X + 'px)'; }
+      offSide = 1;
+      return walkTo(0, X < 0 ? 1 : -1, hurry).then(function () {
         setFlip(1); // turns round on the blanket
         where = 'up';
         return swap(reduced ? null : 'getup', 0, 5);
@@ -725,39 +755,68 @@
       if (!$.farYeti) return;
       $.farYeti.classList.remove('on');
       var w = far.items.walk;
-      if (w) setTimeout(function () { w.strip.stop(0); }, 1300);
+      clearTimeout(far.stopT);
+      if (w) far.stopT = setTimeout(function () { w.strip.stop(0); }, 1300);
     }
     var FAR_STEP = 20, FAR_FPS = 6; // px per cycle (4 frames)
-    function farIn() {
-      var v = (MP.art.VIEWS[viewNow] || MP.art.VIEWS.winter).far;
-      far.v = v;
-      $.farYeti.style.transform = 'translate(' + v[0] + 'px,' + v[2] + 'px)';
-      $.fFlip.style.transform = v[1] < v[0] ? 'scaleX(-1)' : '';
-      var dx = v[1] - v[0];
-      if (reduced) {
-        $.fWalk.style.transform = 'translateX(' + dx + 'px)';
+    // His rounds: one unbroken walk across the yard, legs going the whole way. He is never
+    // faded in or out and never on the water: he walks into the picture from behind the
+    // right-hand porch post (the way he left the porch), goes round the back of the coop
+    // and left along the pond's near shore, a little back from the water's edge. At the
+    // left end of the shore he stops, turns round and comes back down the left side of the
+    // yard towards the rail, then turns again and walks along the rail, in front of the
+    // bushes, out behind the left-hand post; he comes home onto the porch from that side. On the way he stops to sniff at things (nose down a few seconds) and
+    // twice sits to look at the water. A point is [x, y of his feet, a stop, what its y
+    // goes by], laid out on the winter view. The views are not aligned, so each y moves
+    // with its own view: 'c' with the coop, 'n' with the near bank, the rest with the
+    // lawn line. His size follows how far up the picture he is (1 at the rail).
+    // While he is out, the part of him behind the coop's solid wall is cut away (COOP_WALL:
+    // the wall inside the coop's painting, left, right and height), so he passes behind it.
+    var COOP_WALL = [56, 154, 86];
+    var ROUND = [[1905, 722], [1770, 706, 0, 'c'], [1700, 697, 0, 'c'], [1604, 696, 0, 'c'], [1572, 694, 'sniff', 'c'], [1500, 690, 0, 'n'],
+      [1400, 694, 'sniff', 'n'], [1263, 696, 'sit', 'n'], [1130, 694, 'sniff', 'n'], [1000, 692, 'sniff', 'n'], [950, 710, 0, 'n'], [830, 710, 'sniff', 'n'],
+      [704, 686, 'sit', 'n'], [560, 682, 'sniff', 'n'], [660, 708], [770, 736, 'sniff'], [400, 738], [250, 738, 'sniff'], [30, 738]];
+    // A fifth entry would mark a stretch he walks facing the other way (none does now).
+    // LEFT_FROM: where the walk down the left side begins.
+    var LEFT_FROM = 13;    function farTf(p) { return 'translate(' + p[0] + 'px,' + p[1] + 'px) scale(' + p[2] + ')'; }
+    function farWalkOn() { clearTimeout(far.stopT); farShow('walk'); farItem('walk').strip.play({ loop: true, fps: FAR_FPS }); }
+    function farSeg(a, b) {
+      var d = Math.sqrt((b[0] - a[0]) * (b[0] - a[0]) + (b[1] - a[1]) * (b[1] - a[1]));
+      if (Math.abs(b[0] - a[0]) > 8) $.fFlip.style.transform = (b[0] < a[0]) !== !!b[4] ? 'scaleX(-1)' : '';
+      return moveP($.fWalk, farTf(a), farTf(b), d / (FAR_STEP * FAR_FPS / 4 * (a[2] + b[2]) / 2) * 1000);
+    }
+    function farStop(my, what) {
+      var w = farItem('walk');
+      w.strip.stop(0);
+      if (what === 'sit') { farShow('sit'); return sleep(rand(18000, 30000)).then(function () { if (R === my) farWalkOn(); }); }
+      w.el.classList.remove('sniff'); void w.el.offsetWidth; w.el.classList.add('sniff');     // nose to the ground
+      return sleep(3400).then(function () { w.el.classList.remove('sniff'); if (R === my) farWalkOn(); });
+    }
+    function farRound(from) {
+      var my = R, V = MP.art.VIEWS[viewNow] || MP.art.VIEWS.winter, v = V.far;
+      var by = { c: V.coop[1] - 706, n: V.bank[1] - 690 }, dy = v[2] - 722;
+      var pts = ROUND.map(function (p) {
+        return [p[0], p[1] + (p[3] ? by[p[3]] : dy), Math.round(Math.max(0.4, Math.min(1, 0.4 + (p[1] - 500) / 222 * 0.6)) * 100) / 100, p[2], p[4]];
+      }).slice(from > 0 ? from : 0);
+      $.farYeti.style.transform = 'none';
+      $.farYeti.style.clipPath = reduced ? '' : 'path(evenodd, "M0 0H1920V1080H0Z M' + (V.coop[0] + COOP_WALL[0]) + ' ' + (V.coop[1] - COOP_WALL[2]) +
+        'H' + (V.coop[0] + COOP_WALL[1]) + 'V' + V.coop[1] + 'H' + (V.coop[0] + COOP_WALL[0]) + 'Z")';
+      $.fWalk.style.animation = 'none';
+      if (reduced) {                         // no walking: he is simply seen sitting by the pond a while
+        $.fWalk.style.transform = farTf([v[1], v[2], 1]);
         farShow('sit'); $.farYeti.classList.add('on');
-        return sleep(1300);
+        return sleep(mins(1, 2)).then(function () { if (R === my) farHide(); return sleep(1300); });
       }
-      $.fWalk.style.transform = 'translateX(0px)';
-      farShow('walk');
-      farItem('walk').strip.play({ loop: true, fps: FAR_FPS });
-      return ready(farItem('walk')).then(function () {
-        $.farYeti.classList.add('on');
-        return moveX($.fWalk, 0, dx, Math.abs(dx) / (FAR_STEP * FAR_FPS / 4) * 1000);
-      }).then(function () { farItem('walk').strip.stop(0); farShow('sit'); });
+      $.fWalk.style.transform = farTf(pts[0]);
+      $.fFlip.style.transform = 'scaleX(-1)';
+      farWalkOn();
+      var p = ready(farItem('walk')).then(function () { if (R === my) $.farYeti.classList.add('on'); });
+      pts.slice(1).forEach(function (b, i) {
+        p = p.then(function () { if (R === my) return farSeg(pts[i], b); })
+          .then(function () { if (R === my && b[3]) return farStop(my, b[3]); });
+      });
+      return p.then(function () { if (R === my) { farHide(); offSide = -1; } });   // by now he is behind the left post
     }
-    function farOut() {
-      var v = far.v, dx = v[1] - v[0];
-      if (reduced) { farHide(); return sleep(1300); }
-      $.fFlip.style.transform = v[1] < v[0] ? '' : 'scaleX(-1)'; // turns and goes back
-      farShow('walk');
-      farItem('walk').strip.play({ loop: true, fps: FAR_FPS });
-      var ms = Math.abs(dx) / (FAR_STEP * FAR_FPS / 4) * 1000;
-      var fade = setTimeout(farHide, Math.max(0, ms - 1300));
-      return moveX($.fWalk, dx, 0, ms).then(function () { clearTimeout(fade); farHide(); return sleep(1300); });
-    }
-
     // ---- small life while he rests ----
     var idleTok = 0, idleBusy = false;
     function idleStop() {
@@ -800,7 +859,7 @@
     }
 
     // ---- his day ----
-    var nextPatrol = 0, msg = false, holdS = null, back = true, holdSince = 0;
+    var nextPatrol = 0, nightOut = true, msg = false, holdS = null, back = true, holdSince = 0;
     function isNight() { return alt < -6; }
     function rest(a, b) {
       return [
@@ -842,24 +901,37 @@
         return [getUp,
           function () { return sleep(600); },
           walkOut,
-          function () { return sleep(mins(1, 3)); },     // the blanket sits empty
-          farIn,
-          function () { return sleep(mins(2, 6)); },     // sitting by the pond
-          farOut,
-          function () { return sleep(mins(1, 3)); },
+          function () { return sleep(rand(2000, 3500)); },      // round the corner of the house
+          farRound,                                             // across the yard by the pond
+          function () { return sleep(rand(8000, 15000)); },      // round the house to the porch's left end
           function () { return walkBack(false); },
-          function () { nextPatrol = now() + mins(45, 90); }];
+          function () { nextPatrol = now() + mins(20, 40); }];
       },
-      far: function () { return [farIn, function () { return sleep(mins(1, 2)); }, farOut]; },
+      // At night he is a guardian at work: about half the night out on his rounds, the
+      // other half asleep on the blanket. One round is one walk of the yard and the pond
+      // (three to five minutes all told), so he sleeps about as long and goes again.
+      nightPatrol: function () {
+        return [function () { if (/^asleep/.test(pose)) return setPose('resting', 1500); }, getUp, function () { return sleep(600); }, walkOut,
+          function () { return sleep(rand(2000, 3500)); }, farRound, function () { return sleep(rand(8000, 15000)); },
+          function () { return walkBack(false); }];
+      },
+      nightSleep: function () {
+        return [
+          function () { return setPose(pose === 'asleep-side' ? 'asleep-side' : 'asleep', 2500); },
+          function () { return sleep(mins(3, 5)); },
+          function () { if (Math.random() < 0.3) return setPose(pose === 'asleep' ? 'asleep-side' : 'asleep', 3000); }
+        ];
+      },
+      far: function () { return [farRound]; },
+      // only the end of his rounds: from the left end of the shore, down the left side and home
+      leftside: function () { return [function () { return farRound(LEFT_FROM); }, function () { return sleep(rand(8000, 15000)); }, function () { return walkBack(false); }]; },
       // straight out to the pond and back, for a child who is watching
       explore: function () {
         return [getUp,
           function () { return sleep(400); },
           walkOut,
           function () { return sleep(1200); },
-          farIn,
-          function () { return sleep(mins(1.5, 3)); },
-          farOut,
+          farRound,
           function () { return sleep(800); },
           function () { return walkBack(false); }];
       },
@@ -880,9 +952,14 @@
         .then(function () { return swap('getup', 0, 5); });
     }
     function choose() {
-      if (isNight()) return ROUTINES.sleep();
+      if (isNight()) {                       // turn and turn about: a sleep, then his rounds
+        if (bird.isPerched() || msg) return ROUTINES.nightSleep();
+        nightOut = !nightOut;
+        return nightOut ? ROUTINES.nightPatrol() : ROUTINES.nightSleep();
+      }
+      nightOut = true;                       // so each night begins with a sleep
       if (/^asleep/.test(pose)) return [function () { return setPose('resting', 1500); }].concat(rest(1, 3));
-      if (!nextPatrol) nextPatrol = now() + mins(20, 60);
+      if (!nextPatrol) nextPatrol = now() + mins(10, 25);    // by day: rounds of the yard every half hour or so
       if (now() >= nextPatrol && !bird.isPerched() && !msg) return ROUTINES.patrol();
       var r = Math.random();
       if (r < 0.5) return ROUTINES.rest();
@@ -1018,7 +1095,7 @@
         var p = stepP;
         cancel();
         stepP = p.then(function () {
-          if (name === 'return' || name === 'far') {  // start from away
+          if (name === 'return' || name === 'far' || name === 'leftside') {  // start from away
             if (where !== 'off') { farHide(); X = OFF_X; where = 'off'; $.yWalk.style.transform = 'translateX(' + X + 'px)'; return swap(null, reduced ? 1200 : 400); }
             return;
           }
@@ -1029,6 +1106,7 @@
           return comeBack(false);
         }).then(function () {
           if (name === 'patrol') nextPatrol = 0;
+          if (name === 'home') { nightOut = true; nextPatrol = now() + mins(20, 40); }   // called in: he stays a good while
           var steps = ROUTINES[name]();
           if (name === 'far') steps = steps.concat(function () { return walkBack(false); });
           restart(steps);
@@ -1500,6 +1578,8 @@
   //   juncos        on the rail in the winter, thaw and late-fall views and in snow, by
   //                 day; they flit off when Yeti walks along the porch or the cardinal comes
   //   leaf          in the autumn view, one painted leaf down from the branch
+  //   woodsman      the wild yeti (not the dog): a small dark shape in the far woods,
+  //                 rare at night and rarer by day, never in mist; drawn, not painted
   // Nothing comes in rain or a storm, and at night almost nothing (the deer, rarely).
   // While Yeti is out on the lawn the hen, the deer, the heron and the walkers stay away,
   // and the deer and the walkers (who share one stretch of lawn, one kind at a time) and
@@ -1512,7 +1592,7 @@
   // pose: they are simply there for a while, fading in and out.
   // MP.scene.animals: list(), show(kind) (debug(kind) is the same), quiet(bool), state().
   var animals = (function () {
-    var KINDS = ['ducks', 'geese', 'hen', 'deer', 'heron', 'juncos', 'leaf'];
+    var KINDS = ['ducks', 'geese', 'hen', 'deer', 'heron', 'juncos', 'leaf', 'woodsman'];
     var P, view = null, weather = 'clear', alt = 30, started = false;
     var out = {}, quiet = false, nextT = null, holdUntil = 0, lastKey = '';
 
@@ -1532,6 +1612,7 @@
       if (kind === 'heron') return !snowing && !!V().heron && !yeti.away() && !bird.isHere();
       if (kind === 'juncos') return alt > -1 && (snowing || view === 'winter' || view === 'thaw' || view === 'late-fall') && !yeti.walking() && !bird.isHere();
       if (kind === 'leaf') return view === 'autumn' && !snowing && !reduced;
+      if (kind === 'woodsman') return weather !== 'mist';
       return false;
     }
     // the ways a kind can come now, the usual one first
@@ -1542,6 +1623,7 @@
     // how readily each comes by itself
     function weight(kind) {
       var dusk = alt > -6 && alt < 8;
+      if (kind === 'woodsman') return alt <= -6 ? 0.5 : 0.04;   // a rare sight, and by day rarer still
       if (alt <= -6) return kind === 'deer' && (weather === 'clear' || weather === 'partly') ? 1 : 0;
       if (kind === 'ducks') return view === 'winter' ? 1 : 3;
       if (kind === 'geese') return view === 'winter' ? 0.6 : view === 'summer' ? 0.8 : 2.5;
@@ -1566,7 +1648,8 @@
         var box = MP.art.stripEl(name);
         bx.appendChild(box);
         m.strip = player(box, S);
-      } else bx.innerHTML = MP.art.pair(name, ' width="' + st[0] + '" height="' + st[1] + '"');
+      } else if (base === 'woodsman') bx.innerHTML = MP.art.WOODSMAN;   // drawn, not painted
+      else bx.innerHTML = MP.art.pair(name, ' width="' + st[0] + '" height="' + st[1] + '"');
       fl.appendChild(bx); go.appendChild(fl); el.appendChild(go); layer.appendChild(el);
       function put(x, y) {
         m.x = x; m.y = y;
@@ -1831,6 +1914,23 @@
       await v.sleep(4600);
     }
 
+    // ---- the wild yeti of the far woods (not the dog) ----
+    // A small dark shape standing in a gap in the trees across the pond, never quite
+    // plain to see: it comes up slowly, stands a while and is gone. Mostly at night.
+    async function woodsman(v) {
+      var spots = P.woods, p = spots[int(0, spots.length - 1)], m = v.add($.pondLife, 'woodsman', rand(0.8, 0.95));
+      m.at(p[0] + rand(-8, 8), p[1]);
+      if (Math.random() < 0.5) m.face(-1);
+      m.flip.style.opacity = alt <= -6 ? 0.8 : 0.5;      // half hidden, more so in daylight
+      await ready([m]);
+      if (!v.live) return;
+      m.on(9000);
+      await v.sleep(9000 + secs(40, 90));
+      if (!v.live) return;
+      m.off(7000);
+      await v.sleep(7100);
+    }
+
     // ---- the juncos ----
     // Two on the rail (one strip: both up, the left one pecks, both, the right one). They
     // drop in from the upper right, peck about, and flit off the same way; also at once
@@ -1893,7 +1993,7 @@
       return cssOK;
     }
 
-    var ROUTINE = { swim: swim, walk: walk, hen: hen, deer: deer, heron: heron, juncos: juncos, leaf: leaf };
+    var ROUTINE = { swim: swim, walk: walk, hen: hen, deer: deer, heron: heron, juncos: juncos, leaf: leaf, woodsman: woodsman };
 
     // ---- coming out ----
     // how: 'swim' or 'walk' to ask for one way; left out, the usual way (walking a

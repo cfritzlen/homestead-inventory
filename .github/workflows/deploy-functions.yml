@@ -31,6 +31,9 @@ jobs:
       # checks itself, along with a family member's sign-in. Supabase's own check at
       # the door turned the timer away ("Invalid JWT") before the function could look.
       - run: supabase functions deploy pollyanna-press --project-ref $PROJECT_REF --no-verify-jwt --use-api --yes
+      # Mama K's picture frame has no sign-in: it sends its own key (migration 039),
+      # which the function checks itself.
+      - run: supabase functions deploy porch-frame --project-ref $PROJECT_REF --no-verify-jwt --use-api --yes
       # Signed-in / cron functions
       - run: |
           for f in ai-extract calendar-pull device-login gmail-ingest invite-user push-to-calendar zelle-ingest; do
