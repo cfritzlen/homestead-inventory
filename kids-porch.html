@@ -18,9 +18,12 @@
   /* Yeti's Porch: the kids' own play porch. The same painted scene as Mama K's frame
      (the files in /porch), with a bar of big picture buttons under it: pet and call Yeti,
      treats, the pond's animals, the time, the weather and the season.
-     It is pretend only. This page never loads assets/porch-data.js, never reads or writes
-     a message, and nothing done here shows on her frame. body.play-only (frame-ui.js,
-     frame.css) leaves out her things: the letters, the bell's panel, the paper.
+     The buttons are pretend: nothing they do shows on her frame. The notes are real
+     (body.play-notes; "real notes" near the end of the script): this porch is the other
+     end of hers. When Mama K sends a hello or a voice note from her frame, the cardinal
+     brings it here; the bell, or a reply to her note, sends a hello or a voice note to
+     her frame, signed "The kids". body.play-only (frame-ui.js, frame.css) still leaves
+     out the rest of her things: the paper, the forecast, the calendar, her notebook.
      Layout: upright, the scene is a band across the top and every button is below it;
      sideways, the scene fills the window above one row of buttons with picture tabs. */
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -117,7 +120,7 @@
   @media (prefers-reduced-motion: reduce) { .kb.wob, .kb.hey, .ring { animation: none; } }
 </style>
 </head>
-<body class="frame-only play-only">
+<body class="frame-only play-only play-notes">
 
 <div id="app">
   <div class="bezel">
@@ -148,7 +151,7 @@
 </div>
 <div id="kpFloat" aria-hidden="true"></div>
 
-<!-- The scene: the same files as Mama K's porch. Not loaded here: assets/porch-data.js (messages). -->
+<!-- The scene: the same files as Mama K's porch. -->
 <script src="porch/js/astro.js"></script>
 <script src="porch/js/art.js"></script>
 <script src="porch/js/weather-fx.js"></script>
@@ -156,6 +159,8 @@
 <script src="porch/js/scene.js"></script>
 <script src="porch/js/frame-ui.js"></script>
 <script src="porch/js/sound.js"></script>
+<script src="assets/voice.js"></script>
+<script src="assets/porch-data.js"></script>
 <script>
 (function () {
   'use strict';
@@ -540,6 +545,95 @@
     } else if (e.target.closest('#cardinal')) { if (card === 'here' && fresh('sing', 2500)) { MP.sound.arrive(); floatAt(at[0], at[1], '\uD83C\uDFB5', 3); } }
   });
   document.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  // ---------- real notes: this porch is the other end of Mama K's ----------
+  // In: what she sends from her frame (a hello or a voice note) in the last three days
+  // that has not been opened on this device; the cardinal brings each one. Which ones
+  // have been opened is remembered here on the device, not in the family's records, so
+  // a note still arrives here after a grown-up has heard it on a phone.
+  // Out: the bell, or a reply to her note, sends a hello or a voice note to her frame,
+  // exactly as the grown-ups' "Send a cardinal" page does, signed KID_NAME.
+  (function () {
+    var KID_NAME = 'The kids', SEEN_KEY = 'kp-notes-seen', LOOK_EVERY = 20000, DAYS = 3;
+    var hh = null, told = {};
+    function rows() { return Auth.client.from('porch_messages'); }
+    function seen() { try { return JSON.parse(localStorage.getItem(SEEN_KEY) || '[]'); } catch (e) { return []; } }
+    function markSeen(id) {
+      var l = seen();
+      if (l.indexOf(id) >= 0) return;
+      l.push(id);
+      try { localStorage.setItem(SEEN_KEY, JSON.stringify(l.slice(-300))); } catch (e) { /* private mode: it may come again */ }
+    }
+    function uuid() {
+      if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
+      return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) { var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 3 | 8)).toString(16); });
+    }
+    async function ready(row) {
+      var m = await PorchData.open(row, true);
+      m.from = row.from_name || 'Mama K';
+      if (!m.body && !m.voice) m.body = 'Hello from my porch!';     // her plain hello has no words of its own
+      return m;
+    }
+    // the pretend cardinal (the Cardinal button) makes way for the real one
+    function arrive(m) {
+      if (card !== 'none') { cardinalGo(); setTimeout(arrive, 2000, m); return; }
+      say('A note from ' + m.from + '!');
+      Porch.deliver(m);
+    }
+    async function look() {
+      if (document.hidden || !hh) return;
+      try {
+        var since = new Date(Date.now() - DAYS * 86400000).toISOString();
+        var r = await rows().select('*').eq('household_id', hh).eq('direction', 'from_porch').gte('created_at', since)
+          .order('created_at', { ascending: true }).limit(20);
+        if (r.error) return;
+        var s = seen(), fresh = (r.data || []).filter(function (x) { return s.indexOf(x.id) < 0 && !told[x.id]; });
+        // a device that has been away: only the newest three come, the rest go to the letterbox
+        while (fresh.length > 3) markSeen(fresh.shift().id);
+        for (var i = 0; i < fresh.length; i++) {
+          told[fresh[i].id] = true;
+          try { arrive(await ready(fresh[i])); } catch (e) { delete told[fresh[i].id]; }
+        }
+      } catch (e) { /* no connection: look again later */ }
+    }
+    async function letters() {
+      try {
+        var r = await rows().select('*').eq('household_id', hh).eq('direction', 'from_porch').order('created_at', { ascending: false }).limit(12);
+        if (r.error) return;
+        var s = seen(), list = [];
+        for (var i = 0; i < r.data.length; i++) if (s.indexOf(r.data[i].id) >= 0) list.push(await ready(r.data[i]));
+        Porch.setLetters(list);
+      } catch (e) { /* the letterbox stays as it was */ }
+    }
+    async function send(replyTo, wav, seconds) {
+      var id = uuid(), row = { id: id, household_id: hh, direction: 'to_porch', from_name: KID_NAME, photos: [], body: wav ? null : 'Hello, Mama K!' };
+      if (typeof replyTo === 'string') row.reply_to = replyTo;
+      if (wav) {
+        var path = hh + '/' + id + '/voice.wav';
+        var up = await Auth.client.storage.from('porch').upload(path, wav, { contentType: 'audio/wav', cacheControl: '31536000' });
+        if (up.error) throw up.error;
+        row.voice_path = path; row.voice_seconds = seconds || null;
+      }
+      var ins = await rows().insert(row);
+      if (ins.error) throw ins.error;
+    }
+    function sent() { say('Off it goes to Mama K!'); }
+    function failed() { say('The cardinal could not leave. Try again.'); }
+    Porch.bellTo = 'to Mama K';
+    Porch.onOpened = function (id) { markSeen(id); letters(); };
+    Porch.onHello = function (id) { if (hh) send(id, null, 0).then(sent, failed); else failed(); };
+    Porch.onVoiceReply = async function (id, blob, seconds) {
+      if (!hh) { failed(); return; }
+      try { await send(id, blob ? await Voice.toWav(blob) : null, seconds); sent(); } catch (e) { failed(); }
+    };
+    PorchData.init().then(function (id) {
+      hh = id;
+      letters();
+      look();
+      setInterval(look, LOOK_EVERY);
+      document.addEventListener('visibilitychange', look);
+    }, function () { /* not in a family, or no connection: the porch is pretend only */ });
+  })();
 
   paintSound();
   paint();

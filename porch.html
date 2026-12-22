@@ -277,7 +277,7 @@
     // Blue comes, a visitor turns up at the pond, or the sky changes for two minutes.
     // Only the names below are understood; anything else is ignored. A changed time,
     // season or weather puts itself back, so her clock and sky are never left wrong.
-    var VISITORS = ['ducks', 'geese', 'hen', 'deer', 'heron', 'juncos', 'woodsman'], playBack = null;
+    var VISITORS = ['ducks', 'geese', 'hen', 'deer', 'heron', 'juncos', 'woodsman', 'feeder'], playBack = null;
     window.PorchPlay = function (c) {
       var g = c && c.do, k = c && c.what;
       try {
@@ -372,7 +372,7 @@
       Promise.resolve(window.Voice && Voice.toWav ? Voice.toWav(blob) : blob).then(function (wav) { return PorchData.say(wav, true); })
         .then(function (text) { done(text); }, function (e) { console.log('PORCHSAY note failed: ' + (e && e.message)); done(''); });
     };
-    Porch.showNotebook();
+    // Porch.showNotebook();   // off for now (2026-12-22): the tag is not shown; pages already on the frame are kept
   }
   Porch.onCalendarRemove = function (id, done) {
     PorchData.calendarRemove(id).then(function () { done(true); }, function () { done(false); });

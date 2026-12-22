@@ -549,8 +549,8 @@ body.reduced .stage *, body.reduced .stage { animation: none !important; transit
 
 /* ---------- the kids' play porch (body.play-only, kids-porch.html; see frame-ui.js) ----------
    The scene, the clock and the weather line only: nothing of hers to open or send. */
-body.play-only #noteBar, body.play-only #ticket, body.play-only #panels, body.play-only #bell .bellTag, body.play-only #mailLetters { display: none !important; }
-body.play-only #letterbox, body.play-only #wx { pointer-events: none !important; cursor: default; }
+body.play-only:not(.play-notes) #noteBar, body.play-only #ticket, body.play-only:not(.play-notes) #panels, body.play-only:not(.play-notes) #bell .bellTag, body.play-only:not(.play-notes) #mailLetters { display: none !important; }
+body.play-only:not(.play-notes) #letterbox, body.play-only #wx { pointer-events: none !important; cursor: default; }
 
 /* ---------- the forecast (a tap on the weather line) ---------- */
 #wx { pointer-events: auto; cursor: pointer; padding: 22px 26px; margin: -22px -26px; }

@@ -8,6 +8,20 @@
 /* z-index 0: each layer keeps its animals' own order (nearer ones on top) to itself */
 #pondLife, #leafFall, #railLife { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 0; }
 
+/* The bird feeder, hung from the top beam (art.js FEEDER): the plain one and the one with
+   snow on its roof lie in the same place and follow the porch (#art.dry = no snow). The
+   day's bird comes to #feederLife; its name fades in below while it is there. */
+#feeder { position: absolute; }
+#feeder .fdL { position: absolute; left: 0; top: 0; transition: opacity 2.6s ease; }
+#feeder .fdL img { position: absolute; left: 0; top: 0; }
+#feeder .fdDry { opacity: 0; }
+#art.dry #feeder .fdDry { opacity: 1; }
+#art.dry #feeder .fdSnow { opacity: 0; }
+#feederLife { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+#feederName { position: absolute; left: -105px; top: 236px; width: 400px; text-align: center; font: italic 26px/1.2 Georgia, 'Times New Roman', serif;
+  color: #fffdf6; text-shadow: 0 1px 3px rgba(20, 28, 40, 0.85), 0 0 10px rgba(20, 28, 40, 0.55); opacity: 0; transition: opacity 1.2s ease; white-space: nowrap; }
+#feederName.on { opacity: 1; }
+
 /* One animal: .an fades, .anGo is the point under its feet (scene.js glides it), .anFlip
    turns it round, .anBox hangs the strip or the painting from that point. */
 #art .an { position: absolute; left: 0; top: 0; width: 0; height: 0; opacity: 0; transition: opacity 2.5s ease; }

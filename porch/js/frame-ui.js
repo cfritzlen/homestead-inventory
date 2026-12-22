@@ -38,6 +38,10 @@
   weather line only. The cardinal, the note bar, the bell, the letterbox, the paper's
   ticket, the forecast and the calendar are not wired up, and deliver, setLetters and setPress do
   nothing, so no panel can open and nothing can be sent. frame.css hides them.
+  body.play-only.play-notes: the kids' porch as the other end of hers. The cardinal, the
+  note bar, the bell and the letterbox work (the page decides what they carry: her notes
+  come in, the kids' go out to her frame); the paper, the forecast, the calendar and her
+  notebook stay away. Porch.bellTo is the line under "Send a cardinal" (who it goes to).
 
   Weather: the real build will fetch Open-Meteo on the device (or from the family app) and
   pass { weather, tempF } here through Porch.setConditions. No network calls are made here.
@@ -51,6 +55,7 @@
   var info = { alt: 0, morning: true, times: null };
   var interacted = false, audioCtx = null, reduced = false;
   var playOnly = !!document.body && document.body.classList.contains('play-only');
+  var notes = !playOnly || document.body.classList.contains('play-notes');   // letters come and go here
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -221,7 +226,7 @@
   var letters = [];
 
   function deliver(msg) {
-    if (playOnly) return;
+    if (!notes) return;
     flow.queue.push(normalize(msg));
     pump();
     if (noteBar && flow.state === 'waiting') showMore();   // one arrived while another waits on the rail
@@ -308,7 +313,7 @@
   }
 
   function setLetters(list) {
-    if (playOnly) return;
+    if (!notes) return;
     letters = (list || []).map(normalize);
     S.setLettersVisible(letters.length > 0);
   }
@@ -657,7 +662,7 @@
     } else if (busy) {
       body = '<p class="gp-sub">The cardinal is on the wing. Ring again in a moment.</p>';
     } else {
-      body = '<p class="gp-sub">to the family</p>' +
+      body = '<p class="gp-sub">' + esc(Porch.bellTo || 'to the family') + '</p>' +
         '<div class="act-area"><div class="actions">' +
         '<button type="button" class="btn gold" data-act="bellHello"><span class="ic bird">' + I.bird('#b81d25') + '</span><span>Send a hello</span></button>' +
         '<button type="button" class="btn outline" data-act="bellRecord"><span class="ic">' + I.mic + '</span><span>Record a voice note</span></button></div></div>';
@@ -1318,6 +1323,13 @@
     document.addEventListener('pointerdown', function () { interacted = true; }, true);
     document.addEventListener('keydown', function () { interacted = true; }, true);
     document.getElementById('dish').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) S.blue.treats(); });
+    if (playOnly && notes) { // the kids' porch with letters: the cardinal, the bell and the letterbox, nothing else of hers
+      document.getElementById('cardinal').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) openWaiting(); });
+      noteBar.addEventListener('click', openWaiting);
+      document.getElementById('bell').addEventListener('click', function () { setTimeout(openBell, reduced ? 0 : 450); });
+      document.getElementById('letterbox').addEventListener('click', openLetters);
+      panels.addEventListener('click', onPanelClick);
+    }
     if (!playOnly) { // her things: the kids' play porch leaves them alone
       document.getElementById('cardinal').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) openWaiting(); });
       noteBar.addEventListener('click', openWaiting);
@@ -1397,7 +1409,7 @@
     },
     fit: fit,
     // callbacks for the host page
-    onLanded: null, onOpened: null, onHello: null, onVoiceReply: null, onLettersOpen: null, onPressOpen: null,
+    bellTo: null, onLanded: null, onOpened: null, onHello: null, onVoiceReply: null, onLettersOpen: null, onPressOpen: null,
     onCalendarAdd: null, onCalendarRemove: null, onCalendarSay: null, onNotebookSay: null, showNotebook: showNotebook
   };
 
