@@ -170,11 +170,12 @@
   async function calendarAdd(item) { return calItem((await ask('calendarAdd', { item: item })).row); }
   function calendarRemove(id) { return ask('calendarRemove', { id: id }).then(function () {}); }
   // what she said, written down (for the calendar): the recording goes up, the words come back
-  async function say(wavBlob) {
+  // long: a page for her notebook (whole sentences, up to two minutes) rather than a calendar line
+  async function say(wavBlob, long) {
     var s = await ask('sayStart');
     var up = await fetch(s.url, { method: 'PUT', headers: { 'content-type': 'audio/wav' }, body: wavBlob });
     if (!up.ok) throw new Error('the recording could not be sent');
-    return (await ask('sayDone', { id: s.id })).text || '';
+    return (await ask('sayDone', { id: s.id, long: !!long })).text || '';
   }
 
   // "I am up": fifteen seconds after the page has loaded with the porch built, tell the

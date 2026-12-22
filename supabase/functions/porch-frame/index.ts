@@ -189,7 +189,8 @@ Deno.serve(async (req) => {
         await supa.storage.from(BUCKET).remove([path]);
         if (error || !wav) return json({ error: 'the recording did not arrive' }, 400);
         if (!key) return json({ error: 'no ELEVENLABS_API_KEY' }, 500);
-        if (wav.size < 2000 || wav.size > 3_000_000) return json({ text: '' });       // nothing, or far more than a few words
+        const long = body.long === true;                     // a page for her notebook, not a calendar line
+        if (wav.size < 2000 || wav.size > (long ? 12_000_000 : 3_000_000)) return json({ text: '' });   // nothing, or far more than was asked for
         const form = new FormData();
         form.append('model_id', 'scribe_v2');
         form.append('language_code', 'eng');
@@ -199,7 +200,9 @@ Deno.serve(async (req) => {
         if (!res.ok) { console.error('speech-to-text', res.status, (await res.text()).slice(0, 300)); return json({ error: 'the words could not be written just now' }, 502); }
         const heard = await res.json();
         // tidy for a calendar line: no sounds in brackets, one line, no full stop, a capital to start
-        let text = String(heard.text || '').replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[.。]+$/, '');
+        let text = String(heard.text || '').replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/\s+/g, ' ').trim();
+        if (long) return json({ text: text.slice(0, 4000) });
+        text = text.replace(/[.。]+$/, '');
         if (text) text = text.charAt(0).toUpperCase() + text.slice(1);
         return json({ text: text.slice(0, 60) });
       }
