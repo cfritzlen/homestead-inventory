@@ -666,6 +666,8 @@ body.play-only #clock { pointer-events: none !important; cursor: default; }
   background: #fffdf6; color: #1f3a2b; font-family: 'Cormorant Garamond', Georgia, serif; font-weight: 600; font-size: 64px;
 }
 .cal-entry .btn { flex: 0 0 auto; margin-left: 18px; min-height: 124px; }
+.cal-entry .cal-say { min-width: 250px; justify-content: center; }      /* Say it / Stop / One moment: the row does not jump */
+.cal-entry .cal-say:disabled { opacity: 0.7; }
 .cal-chips { display: flex; flex-wrap: wrap; justify-content: center; margin-top: 22px; }
 .cal-chip {
   min-height: 88px; padding: 0 40px; margin: 6px 8px; border-radius: 44px; border: 3px solid #1f3a2b; background: transparent; color: #1f3a2b;

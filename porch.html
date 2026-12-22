@@ -341,6 +341,11 @@
   Porch.onCalendarAdd = function (item, done) {
     PorchData.calendarAdd(item).then(done, function () { done(null); });
   };
+  // Say it instead of typing: only where the words can be written down (the frame)
+  if (PorchData.say) Porch.onCalendarSay = function (blob, seconds, done) {
+    Promise.resolve(window.Voice && Voice.toWav ? Voice.toWav(blob) : blob).then(function (wav) { return PorchData.say(wav); })
+      .then(function (text) { done(text); }, function (e) { console.log('PORCHSAY failed: ' + (e && e.message)); done(''); });
+  };
   Porch.onCalendarRemove = function (id, done) {
     PorchData.calendarRemove(id).then(function () { done(true); }, function () { done(false); });
   };

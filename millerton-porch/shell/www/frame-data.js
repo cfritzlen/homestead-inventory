@@ -169,6 +169,13 @@
   }
   async function calendarAdd(item) { return calItem((await ask('calendarAdd', { item: item })).row); }
   function calendarRemove(id) { return ask('calendarRemove', { id: id }).then(function () {}); }
+  // what she said, written down (for the calendar): the recording goes up, the words come back
+  async function say(wavBlob) {
+    var s = await ask('sayStart');
+    var up = await fetch(s.url, { method: 'PUT', headers: { 'content-type': 'audio/wav' }, body: wavBlob });
+    if (!up.ok) throw new Error('the recording could not be sent');
+    return (await ask('sayDone', { id: s.id })).text || '';
+  }
 
   // "I am up": fifteen seconds after the page has loaded with the porch built, tell the
   // app. A newly fetched page is only kept once it has said this (see Pages.java).
@@ -179,6 +186,6 @@
   });
 
   global.FrameData = { _done: done, ask: ask };
-  global.PorchData = { calendar: calendar, calendarAdd: calendarAdd, calendarRemove: calendarRemove, init: init, watch: watch, landed: landed, opened: opened,
+  global.PorchData = { calendar: calendar, calendarAdd: calendarAdd, calendarRemove: calendarRemove, say: say, init: init, watch: watch, landed: landed, opened: opened,
                        hello: hello, voiceReply: voiceReply, letters: letters, open: ready, press: press, pressNow: notHere, pressVoice: notHere };
 })(window);

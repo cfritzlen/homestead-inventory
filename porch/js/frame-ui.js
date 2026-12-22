@@ -31,6 +31,7 @@
     Porch.onVoiceReply(id, blobOrNull, seconds)  Porch.onLettersOpen()  Porch.onPressOpen()
     Porch.onCalendarAdd(item, done)   she added a day: save it, then done(the saved item) or done(null)
     Porch.onCalendarRemove(id, done)  she took one away: then done(true) or done(false)
+    Porch.onCalendarSay(blob, seconds, done)  she said it instead of typing: done(the words, or '')
     With neither set (the prototype), her days are kept on this page only.
 
   body.play-only (the kids' play porch, kids-porch.html): the scene, the clock and the
@@ -461,6 +462,7 @@
     stopPlayer();
     stopVideo(true);
     if (rec) { rec.cancel(); rec = null; }
+    calSpeakOff();
     recResult = null;
     panels.innerHTML = '';
     stage.classList.remove('panel-open');
@@ -868,10 +870,11 @@
       case 'calNext': calStep(1); break;
       case 'calDay': openCalDay(+t.getAttribute('data-d')); break;
       case 'calBack': openCalendar(calView.y, calView.m); break;
-      case 'calDayBack': openCalDay(calView.d); break;
+      case 'calDayBack': calSpeakOff(); openCalDay(calView.d); break;
       case 'calKind': openCalForm(t.getAttribute('data-k')); break;
       case 'calName': var box = panels.querySelector('.cal-input'); if (box) { box.value = t.getAttribute('data-n'); calSay(''); } break;
-      case 'calSave': calSave(); break;
+      case 'calSave': calSpeakOff(); calSave(); break;
+      case 'calSpeak': calSpeak(); break;
       case 'calRemove': calRemove(t); break;
     }
   }
@@ -1065,6 +1068,7 @@
     calShow('cal-form', '<h2>' + K.button + '</h2><p class="cal-when">' + esc(calDayName(calView.y, calView.m, calView.d)) + '</p>' +
       '<p class="cal-ask">' + K.ask + '</p>' +
       '<div class="cal-entry"><input type="text" class="cal-input" data-k="' + esc(kind) + '" maxlength="60" autocomplete="off" autocapitalize="words" aria-label="' + esc(K.ask) + '">' +
+      (typeof Porch.onCalendarSay === 'function' ? '<button type="button" class="btn gold cal-say" data-act="calSpeak"><span>Say it</span></button>' : '') +
       '<button type="button" class="btn ink" data-act="calSave"><span>Save</span></button></div>' +
       (chips ? '<div class="cal-chips">' + chips + '</div>' : '') +
       (K.yearly ? '<p class="cal-note">It will come round on this day every year.</p>' : '') +
@@ -1090,6 +1094,42 @@
     if (typeof fn !== 'function') { item.id = 'here-' + (++calSeq); done(item); return; }
     calBusy = true; calSay('Saving\u2026');
     try { fn(item, done); } catch (e) { done(null); }
+  }
+  // Say it: instead of typing, she taps, says the words, and taps again. The recording is
+  // written down for her (Porch.onCalendarSay) and put in the box to check before saving.
+  // The microphone is on only between the two taps, and never longer than 20 seconds.
+  var calRec = null, calSayTok = 0;
+  function calSpeakOff() { calSayTok++; if (calRec) { try { calRec.cancel(); } catch (e) { /* gone */ } calRec = null; } }
+  function calSpeak() {
+    var btn = panels.querySelector('.cal-say'), box = panels.querySelector('.cal-input'), fn = Porch.onCalendarSay;
+    if (!btn || !box || typeof fn !== 'function' || btn.disabled) return;
+    var label = btn.querySelector('span');
+    function idle(words) { btn.disabled = false; btn.className = 'btn gold cal-say'; label.textContent = 'Say it'; calSay(words || ''); }
+    if (!calRec) {                                        // first tap: listen
+      stopPlayer();
+      try { box.blur(); } catch (e) { /* no matter */ }
+      btn.className = 'btn red cal-say'; label.textContent = 'Stop';
+      calSay('Listening\u2026 say it, then tap Stop.');
+      calRec = MP.recorder.start(null, 20);
+      calRec.onAutoStop = calSpeak;
+      return;
+    }
+    var h = calRec, tok = ++calSayTok; calRec = null;     // second tap: write it down
+    btn.disabled = true; btn.className = 'btn outline cal-say'; label.textContent = 'One moment';
+    calSay('Writing it down\u2026');
+    h.stop().then(function (r) {
+      if (tok !== calSayTok) return;
+      if (!r || !r.blob) { idle('The microphone did not hear anything. Please try again, or type it.'); return; }
+      try {
+        fn(r.blob, r.seconds, function (text) {
+          if (tok !== calSayTok || !panels.querySelector('.cal-say')) return;
+          text = String(text || '').replace(/\s+/g, ' ').replace(/^ | $/g, '').slice(0, 60);
+          if (!text) { idle('I did not catch that. Please try again, or type it.'); return; }
+          box.value = text;
+          idle('Is that right? Tap Save, or Say it to try again.');
+        });
+      } catch (e) { idle('That did not work just now. Please type it instead.'); }
+    });
   }
   function calRemove(btn) {
     var label = btn.querySelector('span'), id = btn.getAttribute('data-id');
@@ -1212,7 +1252,7 @@
     fit: fit,
     // callbacks for the host page
     onLanded: null, onOpened: null, onHello: null, onVoiceReply: null, onLettersOpen: null, onPressOpen: null,
-    onCalendarAdd: null, onCalendarRemove: null
+    onCalendarAdd: null, onCalendarRemove: null, onCalendarSay: null
   };
 
   mount();
