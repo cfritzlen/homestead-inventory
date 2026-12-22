@@ -155,8 +155,27 @@
       try { Porch.setForecast(forecastFrom(j)); } catch (e2) { /* the forecast is extra: the porch's own weather still stands */ }
     } catch (e) { /* no connection: the scene keeps its last weather */ }
   }
-  weather();
-  setInterval(function () { if (!document.hidden) weather(); }, WEATHER_EVERY);
+  // What is really on the ground in Millerton, so the porch does not show a snowy winter
+  // in a green December: snow lying (an inch or more), and whether the pond would be iced
+  // over (the last six days averaging 35 F or colder). Asked for separately so the
+  // forecast's list of days is left alone.
+  var realGround = { ground: null, ice: null };
+  async function ground() {
+    try {
+      var r = await fetch('https://api.open-meteo.com/v1/forecast?latitude=41.95&longitude=-73.51&current=snow_depth' +
+        '&daily=temperature_2m_mean&past_days=5&forecast_days=1&temperature_unit=fahrenheit&timezone=America%2FNew_York');
+      var j = await r.json(), depth = j && j.current && j.current.snow_depth;
+      var means = (j && j.daily && j.daily.temperature_2m_mean || []).filter(function (t) { return typeof t === 'number'; });
+      if (typeof depth !== 'number') return;
+      var sum = 0; means.forEach(function (t) { sum += t; });
+      realGround = { ground: depth >= 0.025 ? 'snow' : 'bare', ice: means.length ? sum / means.length <= 35 : null };
+      console.log('PORCHGROUND snow ' + Math.round(depth * 393.7) / 10 + ' in, ' + (means.length ? Math.round(sum / means.length) + ' F over ' + means.length + ' days' : 'no temperatures') +
+        ' -> ' + realGround.ground + (realGround.ice ? ', pond iced' : ''));
+      if (!simOn) Porch.setConditions(realGround);
+    } catch (e) { /* no connection: the porch goes by the calendar, as before */ }
+  }
+  weather(); ground();
+  setInterval(function () { if (!document.hidden) { weather(); ground(); } }, WEATHER_EVERY);
 
   // ---- earlier letters ----
   async function loadLetters() {
@@ -246,9 +265,10 @@
     }
     function apply() {
       simOn = pick.time !== 'now' || pick.season !== 'now' || pick.weather !== 'now';
-      if (!simOn) { Porch.setConditions({ date: null, season: MP.astro.seasonOf(MP.astro.nowInMillerton().m) }); weather(); return; }
+      if (!simOn) { Porch.setConditions({ date: null, season: MP.astro.seasonOf(MP.astro.nowInMillerton().m), ground: realGround.ground, ice: realGround.ice }); weather(); return; }
       var now = MP.astro.nowInMillerton(), t = find(TIMES, pick.time), s = find(SEASONS, pick.season);
-      var c = { date: { y: now.y, m: s[3] || now.m, d: s[4] || now.d, minutes: t[2] === undefined ? now.minutes : t[2] }, season: s[2] || MP.astro.seasonOf(now.m) };
+      var c = { date: { y: now.y, m: s[3] || now.m, d: s[4] || now.d, minutes: t[2] === undefined ? now.minutes : t[2] }, season: s[2] || MP.astro.seasonOf(now.m),
+              ground: pick.season === 'now' ? realGround.ground : null, ice: pick.season === 'now' ? realGround.ice : null };   // a season picked by hand is shown as painted
       if (pick.weather !== 'now') c.weather = pick.weather;
       Porch.setConditions(c);
     }
@@ -340,6 +360,11 @@
   }
   Porch.onCalendarAdd = function (item, done) {
     PorchData.calendarAdd(item).then(done, function () { done(null); });
+  };
+  // Say it instead of typing: only where the words can be written down (the frame)
+  if (PorchData.say) Porch.onCalendarSay = function (blob, seconds, done) {
+    Promise.resolve(window.Voice && Voice.toWav ? Voice.toWav(blob) : blob).then(function (wav) { return PorchData.say(wav); })
+      .then(function (text) { done(text); }, function (e) { console.log('PORCHSAY failed: ' + (e && e.message)); done(''); });
   };
   Porch.onCalendarRemove = function (id, done) {
     PorchData.calendarRemove(id).then(function () { done(true); }, function () { done(false); });

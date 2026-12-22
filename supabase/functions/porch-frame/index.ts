@@ -172,6 +172,37 @@ Deno.serve(async (req) => {
         if (error) { await supa.storage.from(BUCKET).remove([path]); throw error; }
         return json({ ok: true });
       }
+      // What she says, written down, for the calendar's "add to this day": the frame sends
+      // a few seconds of her voice, ElevenLabs writes the words, and the recording is thrown
+      // away at once. Nothing is kept: only the words go back to the frame.
+      case 'sayStart': {
+        const id = crypto.randomUUID();
+        const { data, error } = await supa.storage.from(BUCKET).createSignedUploadUrl(`${hh}/frame/say/${id}.wav`);
+        if (error || !data) throw error || new Error('no upload link');
+        return json({ id, url: data.signedUrl });
+      }
+      case 'sayDone': {
+        if (!isId(body.id)) return json({ error: 'which recording?' }, 400);
+        const key = Deno.env.get('ELEVENLABS_API_KEY') || '';
+        const path = `${hh}/frame/say/${body.id}.wav`;
+        const { data: wav, error } = await supa.storage.from(BUCKET).download(path);
+        await supa.storage.from(BUCKET).remove([path]);
+        if (error || !wav) return json({ error: 'the recording did not arrive' }, 400);
+        if (!key) return json({ error: 'no ELEVENLABS_API_KEY' }, 500);
+        if (wav.size < 2000 || wav.size > 3_000_000) return json({ text: '' });       // nothing, or far more than a few words
+        const form = new FormData();
+        form.append('model_id', 'scribe_v2');
+        form.append('language_code', 'eng');
+        form.append('tag_audio_events', 'false');
+        form.append('file', new File([wav], 'say.wav', { type: 'audio/wav' }));
+        const res = await fetch('https://api.elevenlabs.io/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': key }, body: form });
+        if (!res.ok) { console.error('speech-to-text', res.status, (await res.text()).slice(0, 300)); return json({ error: 'the words could not be written just now' }, 502); }
+        const heard = await res.json();
+        // tidy for a calendar line: no sounds in brackets, one line, no full stop, a capital to start
+        let text = String(heard.text || '').replace(/[\(\[][^\)\]]*[\)\]]/g, ' ').replace(/\s+/g, ' ').trim().replace(/[.。]+$/, '');
+        if (text) text = text.charAt(0).toUpperCase() + text.slice(1);
+        return json({ text: text.slice(0, 60) });
+      }
       case 'press': {
         const { data, error } = await supa.from('porch_press')
           .select('id,edition_date,headline,body,source_name,source_url,briefs,short_text,audio_path,audio_full_path')

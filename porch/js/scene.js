@@ -137,10 +137,17 @@
   // winter -> winter; spring -> thaw in March, otherwise spring; summer -> summer;
   // autumn -> autumn in September and October, late fall in November.
   // A season set without a matching month (the simulator) gets the plain view.
-  function viewFor(season, m) {
-    if (season === 'spring') return m === 3 ? 'thaw' : 'spring';
-    if (season === 'autumn') return m === 11 ? 'late-fall' : 'autumn';
-    return MP.art.VIEWS[season] ? season : 'winter';
+  // The ground as it really is in Millerton (ground: 'snow' or 'bare', ice: true or false,
+  // both unknown until the weather has been fetched) then corrects the calendar's guess:
+  // a winter with no snow shows bare ground, with the pond iced over if it has been cold
+  // enough; snow lying in November or March shows the winter view.
+  function viewFor(season, m, ground, ice) {
+    var v = season === 'spring' ? (m === 3 ? 'thaw' : 'spring') :
+            season === 'autumn' ? (m === 11 ? 'late-fall' : 'autumn') :
+            MP.art.VIEWS[season] ? season : 'winter';
+    if (ground === 'bare' && v === 'winter') return ice === false ? 'late-fall' : 'frozen';
+    if (ground === 'snow' && (v === 'late-fall' || v === 'thaw')) return 'winter';
+    return v;
   }
   var views = {}, viewNow = null, viewWant = null;
   function setView(key) {
@@ -270,8 +277,8 @@
 
     // the paintings for this season: the view, its branch, and the porch (snowy in
     // winter or whenever it snows). Weather never changes day or night: that is the sun's.
-    var vk = viewFor(cond.season, cond.m);
-    var pk = (cond.season === 'winter' || w === 'snow') ? 'snow' : 'dry';
+    var vk = viewFor(cond.season, cond.m, cond.ground, cond.ice);
+    var pk = (vk === 'winter' || w === 'snow') ? 'snow' : 'dry';
     if (!ready) { ready = true; firstPaint(vk, pk); } else { setView(vk); setPorch(pk); }
     setBranch(MP.art.BRANCH_FOR[vk] || 'winter');
 
@@ -283,7 +290,7 @@
     }
 
     // colours only when the light has changed enough (quantised key)
-    var key = Math.round(alt * 2) + '|' + (morning ? 1 : 0) + '|' + w + '|' + cond.season;
+    var key = Math.round(alt * 2) + '|' + (morning ? 1 : 0) + '|' + w + '|' + cond.season + '|' + vk;
     if (key !== lastKey) {
       lastKey = key;
       var sk = sample(morning ? MORNING : EVENING, alt, 4);
@@ -1623,7 +1630,7 @@
       if (kind === 'hen') return day && !snowing && view !== 'winter' && !yeti.away();
       if (kind === 'deer') return !yeti.away() && !bird.isHere();
       if (kind === 'heron') return !snowing && !!V().heron && !yeti.away() && !bird.isHere();
-      if (kind === 'juncos') return alt > -1 && (snowing || view === 'winter' || view === 'thaw' || view === 'late-fall') && !yeti.walking() && !bird.isHere();
+      if (kind === 'juncos') return alt > -1 && (snowing || view === 'winter' || view === 'frozen' || view === 'thaw' || view === 'late-fall') && !yeti.walking() && !bird.isHere();
       if (kind === 'leaf') return view === 'autumn' && !snowing && !reduced;
       if (kind === 'woodsman') return weather !== 'mist';
       return false;
@@ -1638,8 +1645,9 @@
       var dusk = alt > -6 && alt < 8;
       if (kind === 'woodsman') return alt <= -6 ? 0.5 : 0.04;   // a rare sight, and by day rarer still
       if (alt <= -6) return kind === 'deer' && (weather === 'clear' || weather === 'partly') ? 1 : 0;
-      if (kind === 'ducks') return view === 'winter' ? 1 : 3;
-      if (kind === 'geese') return view === 'winter' ? 0.6 : view === 'summer' ? 0.8 : 2.5;
+      var iced = view === 'winter' || view === 'frozen';
+      if (kind === 'ducks') return iced ? 1 : 3;
+      if (kind === 'geese') return iced ? 0.6 : view === 'summer' ? 0.8 : 2.5;
       if (kind === 'hen') return 2;
       if (kind === 'deer') return dusk ? 4 : 0.3;
       if (kind === 'heron') return dusk || weather === 'mist' ? 2.5 : 1.5;
