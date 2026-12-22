@@ -885,6 +885,10 @@
 
     // ---- his day ----
     var nextPatrol = 0, nightOut = true, msg = false, holdS = null, back = true, holdSince = 0;
+    // After he is asked to do something (a play button, a tap, a pat) he stays on the porch
+    // until this time. Without it a round that was already due began the moment the
+    // asked-for move ended, so every command looked as if it sent him away.
+    var stayUntil = 0;
     function isNight() { return alt < -6; }
     function rest(a, b) {
       return [
@@ -978,14 +982,14 @@
     }
     function choose() {
       if (isNight()) {                       // turn and turn about: a sleep, then his rounds
-        if (bird.isPerched() || msg) return ROUTINES.nightSleep();
+        if (bird.isPerched() || msg || now() < stayUntil) return ROUTINES.nightSleep();
         nightOut = !nightOut;
         return nightOut ? ROUTINES.nightPatrol() : ROUTINES.nightSleep();
       }
       nightOut = true;                       // so each night begins with a sleep
       if (/^asleep/.test(pose)) return [function () { return setPose('resting', 1500); }].concat(rest(1, 3));
       if (!nextPatrol) nextPatrol = now() + mins(10, 25);    // by day: rounds of the yard every half hour or so
-      if (now() >= nextPatrol && !bird.isPerched() && !msg) return ROUTINES.patrol();
+      if (now() >= nextPatrol && now() >= stayUntil && !bird.isPerched() && !msg) return ROUTINES.patrol();
       var r = Math.random();
       if (r < 0.5) return ROUTINES.rest();
       if (r < 0.68) return ROUTINES.nap();
@@ -1126,6 +1130,8 @@
           }
           return comeBack(false);
         }).then(function () {
+          var away = name === 'patrol' || name === 'nightPatrol' || name === 'far' || name === 'return' || name === 'leftside';
+          stayUntil = away ? 0 : now() + mins(5, 10);
           if (name === 'patrol') nextPatrol = 0;
           if (name === 'home') { nightOut = true; nextPatrol = now() + mins(20, 40); }   // called in: he stays a good while
           var steps = ROUTINES[name]();
@@ -1140,6 +1146,7 @@
         if (where === 'walking' || where === 'off') return 'away';
         if (now() < patUntil) return 'patting';
         patUntil = now() + 6000;
+        stayUntil = Math.max(stayUntil, now() + mins(3, 6));
         var p = stepP;
         cancel();
         stepP = p.then(function () { return where === 'sit' ? null : comeBack(false); })

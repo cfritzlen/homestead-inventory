@@ -142,7 +142,7 @@
     fw: 190, fh: 150, foot: [80, 136],
     birds: [
       ['chickadee', 'Black-capped chickadee', null], ['titmouse', 'Tufted titmouse', null],
-      ['downy', 'Downy woodpecker', null], ['bluejay', 'Blue jay', null],
+      ['nuthatch', 'White-breasted nuthatch', null], ['downy', 'Downy woodpecker', null], ['bluejay', 'Blue jay', null],
       ['housefinch', 'House finch', null], ['redbellied', 'Red-bellied woodpecker', null],
       ['whitethroat', 'White-throated sparrow', [10, 4]], ['bluebird', 'Eastern bluebird', [3, 10]],
       ['goldfinch', 'American goldfinch', [4, 9]], ['grosbeak', 'Rose-breasted grosbeak', [5, 9]]
