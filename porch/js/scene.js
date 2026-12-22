@@ -722,7 +722,10 @@
     }
     // whatever he is doing, end on the blanket, lying
     function comeBack(hurry) {
-      calm = false; idleStop(); farHide();
+      calm = false; idleStop();
+      // called home from his rounds: he trots out of the picture, then onto the porch
+      if (where === 'off' && $.farYeti.classList.contains('on') && !reduced) return farRunOut().then(function () { return walkBack(hurry); });
+      farHide();
       if (where === 'lie') return Promise.resolve();
       if (where === 'sit') return sitDown();
       if (where === 'rail') return fromRail();
@@ -816,6 +819,21 @@
           .then(function () { if (R === my && b[3]) return farStop(my, b[3]); });
       });
       return p.then(function () { if (R === my) { farHide(); offSide = -1; } });   // by now he is behind the left post
+    }
+    // Called in while he is out there: from wherever he has got to he trots straight to
+    // the nearer porch post and out of the picture behind it (never faded away), and comes
+    // onto the porch from that side.
+    function farRunOut() {
+      var m = /matrix\(([^)]+)\)/.exec(getComputedStyle($.fWalk).transform || ''), a = m ? m[1].split(',').map(parseFloat) : null;
+      var w = farItem('walk'), v = (MP.art.VIEWS[viewNow] || MP.art.VIEWS.winter).far;
+      if (!a) { farHide(); return sleep(1300); }
+      var from = [a[4], a[5], a[0]], left = from[0] < 965, to = left ? [30, v[2] + 16, 1] : [1905, v[2], 1];
+      var d = Math.sqrt((to[0] - from[0]) * (to[0] - from[0]) + (to[1] - from[1]) * (to[1] - from[1]));
+      w.el.classList.remove('sniff');
+      clearTimeout(far.stopT); farShow('walk'); w.strip.play({ loop: true, fps: 12 });
+      $.fFlip.style.transform = left ? 'scaleX(-1)' : '';
+      return moveP($.fWalk, farTf(from), farTf(to), d / (FAR_STEP * FAR_FPS / 4 * 2.2 * (from[2] + 1) / 2) * 1000)
+        .then(function () { farHide(); offSide = left ? -1 : 1; });
     }
     // ---- small life while he rests ----
     var idleTok = 0, idleBusy = false;
@@ -1099,10 +1117,6 @@
             if (where !== 'off') { farHide(); X = OFF_X; where = 'off'; $.yWalk.style.transform = 'translateX(' + X + 'px)'; return swap(null, reduced ? 1200 : 400); }
             return;
           }
-          if (name === 'home' && where === 'off' && $.farYeti.classList.contains('on')) {
-            farHide();                                // he leaves the pond before he is seen on the porch
-            return sleep(1300).then(function () { return comeBack(false); });
-          }
           return comeBack(false);
         }).then(function () {
           if (name === 'patrol') nextPatrol = 0;
@@ -1134,7 +1148,6 @@
         var p = stepP;
         cancel();
         stepP = p.then(function () {
-          if (where === 'off' && $.farYeti.classList.contains('on')) { farHide(); return sleep(1300).then(function () { return comeBack(true); }); }
           return where === 'sit' ? null : comeBack(true);
         }).then(function () { restart(biscuitSteps()); });
         return 'biscuit';
