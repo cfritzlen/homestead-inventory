@@ -466,6 +466,7 @@
     stopVideo(true);
     if (rec) { rec.cancel(); rec = null; }
     calSpeakOff();
+    nbOff();
     recResult = null;
     panels.innerHTML = '';
     stage.classList.remove('panel-open');
@@ -878,6 +879,8 @@
       case 'calName': var box = panels.querySelector('.cal-input'); if (box) { box.value = t.getAttribute('data-n'); calSay(''); } break;
       case 'calSave': calSpeakOff(); calSave(); break;
       case 'calSpeak': calSpeak(); break;
+      case 'nbSpeak': nbSpeak(); break;
+      case 'nbRemove': nbRemove(t); break;
       case 'calRemove': calRemove(t); break;
     }
   }
@@ -1056,7 +1059,7 @@
     calShow('cal-dayview', '<h2>' + esc(calDayName(y, m, d)) + '</h2><div class="cal-list">' + body + '</div>' +
       '<h3 class="cal-add-h">Add to this day</h3><div class="cal-kinds">' + kinds + '</div>', 'calBack');
   }
-  function calSay(text) { var el = panels.querySelector('.cal-msg'); if (el) el.textContent = text; }
+  function calSay(text) { var el = panels.querySelector('.cal-msg'); if (el) { el.className = 'cal-msg'; el.textContent = text; } }
   function openCalForm(kind) {
     var K = CAL_KINDS[kind] || CAL_KINDS.other, chips = '', seen = {}, i;
     if (K.names) {                                       // the family's names, one tap each, to save her typing
@@ -1071,7 +1074,7 @@
     calShow('cal-form', '<h2>' + K.button + '</h2><p class="cal-when">' + esc(calDayName(calView.y, calView.m, calView.d)) + '</p>' +
       '<p class="cal-ask">' + K.ask + '</p>' +
       '<div class="cal-entry"><input type="text" class="cal-input" data-k="' + esc(kind) + '" maxlength="60" autocomplete="off" autocapitalize="words" aria-label="' + esc(K.ask) + '">' +
-      (typeof Porch.onCalendarSay === 'function' ? '<button type="button" class="btn gold cal-say" data-act="calSpeak"><span>Say it</span></button>' : '') +
+      (typeof Porch.onCalendarSay === 'function' ? '<button type="button" class="btn gold cal-say" data-act="calSpeak"><span>' + SAY_BTN.idle[1] + '</span></button>' : '') +
       '<button type="button" class="btn ink" data-act="calSave"><span>Save</span></button></div>' +
       (chips ? '<div class="cal-chips">' + chips + '</div>' : '') +
       (K.yearly ? '<p class="cal-note">It will come round on this day every year.</p>' : '') +
@@ -1102,36 +1105,70 @@
   // written down for her (Porch.onCalendarSay) and put in the box to check before saving.
   // The microphone is on only between the two taps, and never longer than 20 seconds.
   var calRec = null, calSayTok = 0;
-  function calSpeakOff() { calSayTok++; if (calRec) { try { calRec.cancel(); } catch (e) { /* gone */ } calRec = null; } }
+  function calSpeakOff() {
+    calSayTok++;
+    if (calRec) { try { calRec.cancel(); } catch (e) { /* gone */ } calRec = null; }
+    if (panels && panels.querySelector('.cal-msg.hear')) calHear('idle', '');
+  }
+  var MIC = '<svg viewBox="0 0 24 24" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2.5" width="6" height="12" rx="3" fill="currentColor"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7"/></svg>';
+  var SAY_BTN = { idle: ['btn gold cal-say', '<i class="say-ic">' + MIC + '</i>Say it'],
+                  listen: ['btn red cal-say', '<i class="say-ic say-stop"></i>Stop'],
+                  write: ['btn outline cal-say', '<i class="say-ic say-spin"></i>One moment'] };
+  // What the form shows at each step, so she is never left wondering: the button, the box
+  // (where the words will land) and a line underneath all change together.
+  //   idle: as it was   listen: a beating microphone, moving bars and the seconds
+  //   write: three dots while the words are written   then the words, with a tick
+  function calHear(state, words) {
+    var btn = panels.querySelector('.cal-say'), box = panels.querySelector('.cal-input'), msg = panels.querySelector('.cal-msg');
+    if (!btn || !box || !msg) return;
+    var B = SAY_BTN[state === 'listen' || state === 'write' ? state : 'idle'];
+    btn.className = B[0]; btn.querySelector('span').innerHTML = B[1]; btn.disabled = state === 'write';
+    box.className = 'cal-input' + (state === 'listen' ? ' hearing' : state === 'write' ? ' writing' : state === 'heard' ? ' heard' : '');
+    box.readOnly = state === 'listen' || state === 'write';
+    box.placeholder = state === 'listen' ? 'Listening\u2026' : state === 'write' ? 'Writing it down\u2026' : '';
+    if (state === 'listen') {
+      box.value = '';
+      msg.className = 'cal-msg hear';
+      msg.innerHTML = '<span class="hear-mic">' + MIC + '</span><span class="hear-bars"><i></i><i></i><i></i><i></i><i></i></span>' +
+        '<span class="hear-text">I am listening <b class="hear-time">0:00</b></span><small>Say it, then tap Stop</small>';
+    } else if (state === 'write') {
+      msg.className = 'cal-msg hear writing';
+      msg.innerHTML = '<span class="hear-text">Writing down what you said</span><span class="hear-dots"><i></i><i></i><i></i></span>';
+    } else {
+      msg.className = 'cal-msg' + (state === 'heard' ? ' heard' : '');
+      msg.textContent = words || '';
+    }
+  }
   function calSpeak() {
     var btn = panels.querySelector('.cal-say'), box = panels.querySelector('.cal-input'), fn = Porch.onCalendarSay;
     if (!btn || !box || typeof fn !== 'function' || btn.disabled) return;
-    var label = btn.querySelector('span');
-    function idle(words) { btn.disabled = false; btn.className = 'btn gold cal-say'; label.textContent = 'Say it'; calSay(words || ''); }
     if (!calRec) {                                        // first tap: listen
       stopPlayer();
       try { box.blur(); } catch (e) { /* no matter */ }
-      btn.className = 'btn red cal-say'; label.textContent = 'Stop';
-      calSay('Listening\u2026 say it, then tap Stop.');
-      calRec = MP.recorder.start(null, 20);
+      var before = box.value;
+      calHear('listen');
+      box.setAttribute('data-before', before);
+      calRec = MP.recorder.start(function (s) {
+        var el = panels.querySelector('.hear-time'); if (el) el.textContent = fmt(s);
+      }, 20);
       calRec.onAutoStop = calSpeak;
       return;
     }
     var h = calRec, tok = ++calSayTok; calRec = null;     // second tap: write it down
-    btn.disabled = true; btn.className = 'btn outline cal-say'; label.textContent = 'One moment';
-    calSay('Writing it down\u2026');
+    function back(words) { box.value = box.getAttribute('data-before') || ''; calHear('idle', words); }
+    calHear('write');
     h.stop().then(function (r) {
       if (tok !== calSayTok) return;
-      if (!r || !r.blob) { idle('The microphone did not hear anything. Please try again, or type it.'); return; }
+      if (!r || !r.blob) { back('The microphone did not hear anything. Please try again, or type it.'); return; }
       try {
         fn(r.blob, r.seconds, function (text) {
           if (tok !== calSayTok || !panels.querySelector('.cal-say')) return;
           text = String(text || '').replace(/\s+/g, ' ').replace(/^ | $/g, '').slice(0, 60);
-          if (!text) { idle('I did not catch that. Please try again, or type it.'); return; }
+          if (!text) { back('I did not catch that. Please try again, or type it.'); return; }
           box.value = text;
-          idle('Is that right? Tap Save, or Say it to try again.');
+          calHear('heard', '\u2713 Is that right? Tap Save, or Say it to try again.');
         });
-      } catch (e) { idle('That did not work just now. Please type it instead.'); }
+      } catch (e) { back('That did not work just now. Please type it instead.'); }
     });
   }
   function calRemove(btn) {
@@ -1154,6 +1191,107 @@
     try { fn(id, done); } catch (e) { done(false); }
   }
 
+  // ---------- her notebook (the tag under the lantern) ----------
+  // She taps "Say a note", talks, taps Stop, and what she said is written on a new page.
+  // The pages are kept on the frame itself and nowhere else: the family cannot read them.
+  // (Her voice goes out only to be written down, by Porch.onNotebookSay, and is not kept.)
+  var NB_KEY = 'porch-notebook', NB_KEEP = 300, nbRec = null, nbTok = 0, nbWanted = false;
+  function nbRead() {
+    try { var a = JSON.parse(localStorage.getItem(NB_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+  }
+  function nbWrite(list) {
+    try { localStorage.setItem(NB_KEY, JSON.stringify(list.slice(0, NB_KEEP))); return true; } catch (e) { return false; }
+  }
+  function nbWhen(ms) {
+    try {
+      return new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(ms)).replace(' at ', ', ');
+    } catch (e) { return new Date(ms).toDateString(); }
+  }
+  function nbOff() { nbTok++; if (nbRec) { try { nbRec.cancel(); } catch (e) { /* gone */ } nbRec = null; } }
+  function nbPages() {
+    var list = nbRead(), html = '';
+    if (!list.length) return '<p class="empty">Nothing written yet. Tap the button and say whatever you like.</p>';
+    for (var i = 0; i < list.length; i++) {
+      html += '<div class="nb-page"><div class="nb-words"><small>' + esc(nbWhen(list[i].at)) + '</small>' + esc(list[i].text) + '</div>' +
+        '<button type="button" class="btn ink-outline" data-act="nbRemove" data-id="' + esc(list[i].id) + '"><span>Remove</span></button></div>';
+    }
+    return html;
+  }
+  // idle | listen | write, as on the calendar: she always sees what is happening
+  function nbShow(state, words) {
+    var btn = panels.querySelector('.nb-say'), msg = panels.querySelector('.nb-status');
+    if (!btn || !msg) return;
+    btn.disabled = state === 'write';
+    btn.className = 'btn nb-say ' + (state === 'listen' ? 'red' : state === 'write' ? 'outline' : 'gold');
+    btn.querySelector('span').innerHTML = state === 'listen' ? '<i class="say-ic say-stop"></i>Stop' :
+      state === 'write' ? '<i class="say-ic say-spin"></i>One moment' : '<i class="say-ic">' + MIC + '</i>Say a note';
+    if (state === 'listen') {
+      msg.className = 'nb-status cal-msg hear';
+      msg.innerHTML = '<span class="hear-mic">' + MIC + '</span><span class="hear-bars"><i></i><i></i><i></i><i></i><i></i></span>' +
+        '<span class="hear-text">I am listening <b class="hear-time">0:00</b></span><small>Say it, then tap Stop</small>';
+    } else if (state === 'write') {
+      msg.className = 'nb-status cal-msg hear writing';
+      msg.innerHTML = '<span class="hear-text">Writing down what you said</span><span class="hear-dots"><i></i><i></i><i></i></span>';
+    } else {
+      msg.className = 'nb-status cal-msg' + (state === 'heard' ? ' heard' : '');
+      msg.textContent = words || '';
+    }
+  }
+  function openNotebook() {
+    if (typeof Porch.onNotebookSay !== 'function') return;
+    nbOff();
+    showPanel(backBtn() + '<section class="letters notebook"><h2>My notebook</h2>' +
+      '<p class="nb-note">Just for you. It stays on this frame.</p>' +
+      '<div class="nb-top"><button type="button" class="btn gold nb-say" data-act="nbSpeak"><span></span></button></div>' +
+      '<p class="nb-status cal-msg"></p><div class="nb-list">' + nbPages() + '</div></section>', 'center');
+    nbShow('idle', '');
+  }
+  function nbSpeak() {
+    var btn = panels.querySelector('.nb-say'), fn = Porch.onNotebookSay;
+    if (!btn || btn.disabled || typeof fn !== 'function') return;
+    if (!nbRec) {                                         // first tap: listen (two minutes at most)
+      stopPlayer();
+      nbShow('listen');
+      nbRec = MP.recorder.start(function (s) { var el = panels.querySelector('.hear-time'); if (el) el.textContent = fmt(s); }, 120);
+      nbRec.onAutoStop = nbSpeak;
+      return;
+    }
+    var h = nbRec, tok = ++nbTok; nbRec = null;           // second tap: write it down
+    nbShow('write');
+    h.stop().then(function (r) {
+      if (tok !== nbTok) return;
+      if (!r || !r.blob) { nbShow('idle', 'The microphone did not hear anything. Please try again.'); return; }
+      try {
+        fn(r.blob, r.seconds, function (text) {
+          if (tok !== nbTok || !panels.querySelector('.nb-say')) return;
+          text = String(text || '').replace(/\s+/g, ' ').replace(/^ | $/g, '');
+          if (!text) { nbShow('idle', 'I did not catch that. Please try again.'); return; }
+          var list = nbRead();
+          list.unshift({ id: 'n' + Date.now(), at: Date.now(), text: text });
+          if (!nbWrite(list)) { nbShow('idle', 'The notebook is full. Remove a page and try again.'); return; }
+          var box = panels.querySelector('.nb-list');
+          box.innerHTML = nbPages(); box.scrollTop = 0;
+          if (box.firstChild && box.firstChild.classList) box.firstChild.classList.add('new');
+          nbShow('heard', '\u2713 Written down.');
+        });
+      } catch (e) { nbShow('idle', 'That did not work just now. Please try again.'); }
+    });
+  }
+  function nbRemove(btn) {
+    var label = btn.querySelector('span'), id = btn.getAttribute('data-id');
+    if (!btn.getAttribute('data-sure')) {                // asked twice, so a stray touch takes nothing away
+      btn.setAttribute('data-sure', '1'); btn.className = 'btn red'; label.textContent = 'Tap again to remove';
+      return;
+    }
+    nbWrite(nbRead().filter(function (p) { return String(p.id) !== id; }));
+    var box = panels.querySelector('.nb-list');
+    if (box) box.innerHTML = nbPages();
+  }
+  function showNotebook() {                               // the tag appears only where notes can be written down
+    nbWanted = true;
+    var tag = document.getElementById('bookTag');
+    if (tag) tag.style.display = '';
+  }
   // ---------- start ----------
   function mount() {
     stage = document.getElementById('stage');
@@ -1209,6 +1347,11 @@
         setTimeout(openBell, reduced ? 0 : 450);
       });
       document.getElementById('letterbox').addEventListener('click', openLetters);
+      var bookTag = document.createElement('div');        // her notebook: a paper tag under the lantern
+      bookTag.id = 'bookTag'; bookTag.className = 'hot'; bookTag.setAttribute('role', 'button'); bookTag.style.display = nbWanted ? '' : 'none';
+      bookTag.innerHTML = '<span>My notebook</span><i></i>';
+      document.getElementById('bell').parentNode.appendChild(bookTag);
+      bookTag.addEventListener('click', function () { if (!stage.classList.contains('panel-open')) openNotebook(); });
       ticket.addEventListener('click', function () { openPress(); });
       document.getElementById('wx').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) openForecast('today'); });
       clockTime.parentNode.className += ' tappable';
@@ -1255,7 +1398,7 @@
     fit: fit,
     // callbacks for the host page
     onLanded: null, onOpened: null, onHello: null, onVoiceReply: null, onLettersOpen: null, onPressOpen: null,
-    onCalendarAdd: null, onCalendarRemove: null, onCalendarSay: null
+    onCalendarAdd: null, onCalendarRemove: null, onCalendarSay: null, onNotebookSay: null, showNotebook: showNotebook
   };
 
   mount();

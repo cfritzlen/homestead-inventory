@@ -366,6 +366,14 @@
     Promise.resolve(window.Voice && Voice.toWav ? Voice.toWav(blob) : blob).then(function (wav) { return PorchData.say(wav); })
       .then(function (text) { done(text); }, function (e) { console.log('PORCHSAY failed: ' + (e && e.message)); done(''); });
   };
+  // Her notebook: only on the frame, where what she says can be written down. The pages stay on the frame.
+  if (PorchData.say) {
+    Porch.onNotebookSay = function (blob, seconds, done) {
+      Promise.resolve(window.Voice && Voice.toWav ? Voice.toWav(blob) : blob).then(function (wav) { return PorchData.say(wav, true); })
+        .then(function (text) { done(text); }, function (e) { console.log('PORCHSAY note failed: ' + (e && e.message)); done(''); });
+    };
+    Porch.showNotebook();
+  }
   Porch.onCalendarRemove = function (id, done) {
     PorchData.calendarRemove(id).then(function () { done(true); }, function () { done(false); });
   };
