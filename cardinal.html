@@ -68,7 +68,10 @@
   .item span { display: block; font-size: 14px; opacity: .8; }
   .item button { flex: none; width: 52px; height: 52px; border: none; border-radius: 50%; background: #C9A54B; color: #1F3B2C; font-size: 20px; cursor: pointer; }
   #playBox h3 { font-size: 15px; font-weight: 600; color: #6B6A55; margin: 14px 0 8px; }
-  #playBox .chip { font-size: 16px; padding: 10px 14px; }
+  #playBox .chip { font-size: 16px; padding: 10px 14px; text-align: center; transition: background .15s, color .15s, transform .1s; }
+  #playBox .chip:active, #playBox .chip.going { transform: scale(.95); background: #C9A54B; color: #1F3B2C; border-color: #C9A54B; }
+  #playBox .chip.got { background: #1F3B2C; color: #F6EEDB; border-color: #1F3B2C; }
+  #playBox .chip.miss { background: #A8242B; color: #fff; border-color: #A8242B; }
   .foot { text-align: center; margin-top: 22px; }
   .foot a { color: #6B6A55; font-size: 14px; }
 </style>
@@ -560,12 +563,26 @@
     if (Date.now() - playAt < 1500) return;           // a mashed button is sent once
     playAt = Date.now();
     var g = b.getAttribute('data-do'), k = b.getAttribute('data-what'), hint = $('playHint');
+    // the button itself answers the tap: it darkens at once, then says Got it (or Not sent)
+    var label = b.getAttribute('data-label') || b.textContent;
+    b.setAttribute('data-label', label);
+    b.style.minWidth = b.offsetWidth + 'px';
+    function answer(cls, words, ms) {
+      clearTimeout(b._back);
+      b.classList.remove('going', 'got', 'miss');
+      if (cls) b.classList.add(cls);
+      b.textContent = words;
+      if (ms) b._back = setTimeout(function () { b.classList.remove('got', 'miss'); b.textContent = label; }, ms);
+    }
+    answer('going', label);
+    try { if (navigator.vibrate) navigator.vibrate(25); } catch (e2) { /* no buzz on this phone */ }
     hint.textContent = 'Sending…';
     try {
       var rs = g === 'real' ? await Promise.all([playSend('time', 'now'), playSend('season', 'now'), playSend('weather', 'now')]) : [await playSend(g, k)];
       for (var i = 0; i < rs.length; i++) if (rs[i].error) throw rs[i].error;
-      hint.textContent = 'Sent: ' + b.textContent + '. Her porch does it within about 15 seconds' + (g === 'visitor' ? ', if that visitor can come out in today\u2019s weather.' : '.');
-    } catch (err) { hint.textContent = 'That could not be sent. Check the connection.'; }
+      answer('got', '\u2713 Got it', 2200);
+      hint.textContent = 'Sent: ' + label + '. Her porch does it within about 15 seconds' + (g === 'visitor' ? ', if that visitor can come out in today\u2019s weather.' : '.');
+    } catch (err) { answer('miss', 'Not sent', 2600); hint.textContent = 'That could not be sent. Check the connection.'; }
   });
   drawPlay();
 
