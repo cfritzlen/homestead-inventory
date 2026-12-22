@@ -129,6 +129,28 @@
     'juncos':              { n: 4, fw: 131, fh: 78, g: 'rail' },   // two birds: both up, left pecks, both, right
     'ripples':             { n: 4, fw: 80, fh: 40, g: 'pond' }     // a ring spreading on the water
   };
+
+  // The bird feeder (made by porch/art/make-feeder.py, which holds the same sizes). It
+  // hangs from the porch's top beam, its hook tucked up behind the beam. at: its top-left;
+  // perch: where a bird's feet go on the left and the right perch, in the feeder's own
+  // pixels. Every bird is a strip of four poses in one box (fw x fh), facing left, with
+  // the point under its feet at foot: 0 alert, 1 head turned to us, 2 down for a seed,
+  // 3 fluffed up. months: when it really comes to feeders around Millerton [first, last]
+  // (null = all year; first > last runs over the new year).
+  var FEEDER = {
+    at: [1020, 20], w: 190, h: 228, perch: { left: [7, 207], right: [183, 207] },
+    fw: 190, fh: 150, foot: [80, 136],
+    birds: [
+      ['chickadee', 'Black-capped chickadee', null], ['titmouse', 'Tufted titmouse', null],
+      ['downy', 'Downy woodpecker', null], ['bluejay', 'Blue jay', null],
+      ['housefinch', 'House finch', null], ['redbellied', 'Red-bellied woodpecker', null],
+      ['whitethroat', 'White-throated sparrow', [10, 4]], ['bluebird', 'Eastern bluebird', [3, 10]],
+      ['goldfinch', 'American goldfinch', [4, 9]], ['grosbeak', 'Rose-breasted grosbeak', [5, 9]]
+    ]
+  };
+  (function () {
+    for (var i = 0; i < FEEDER.birds.length; i++) STRIPS['bird-' + FEEDER.birds[i][0]] = { n: 4, fw: FEEDER.fw, fh: FEEDER.fh, g: 'feeder' };
+  })();
   // the far Yeti: shown at 0.42, his feet are at (66, 92) in the 136x100 frame
   var FAR = { s: 0.42, footX: 66, footY: 92 };
 
@@ -297,6 +319,12 @@
       '<div id="branches"></div>' +
       // a leaf falling from the autumn branch, behind the porch
       '<div id="leafFall"></div>' +
+      // the bird feeder, under the porch so the beam hides the top of its hook; the day's
+      // bird comes to #feederLife (scene.js), and its name shows below while it is there
+      '<div id="feeder" style="left:' + FEEDER.at[0] + 'px;top:' + FEEDER.at[1] + 'px;width:' + FEEDER.w + 'px;height:' + FEEDER.h + 'px">' +
+      '<div class="fdL fdDry">' + pair('feeder', ' width="' + FEEDER.w + '" height="' + FEEDER.h + '"') + '</div>' +
+      '<div class="fdL fdSnow">' + pair('feeder-snow', ' width="' + FEEDER.w + '" height="' + FEEDER.h + '"') + '</div>' +
+      '<div id="feederLife"></div><div id="feederName"></div></div>' +
       // the snowy porch and the dry one, painted to the same outline; scene.js shows one
       // (fading the new one in over the old). Their night paintings have the lantern lit.
       '<div id="porchArt" class="full">' +
@@ -445,5 +473,5 @@
 
   MP.art = { buildScene: buildScene, icons: icons, rng: rng, viewEl: viewEl, VIEWS: VIEWS, GEO: GEO, pair: pair, solo: solo, WOODSMAN: WOODSMAN,
     branchEl: branchEl, BRANCH_FOR: BRANCH_FOR,
-    STRIPS: STRIPS, STAND: STAND, FAR: FAR, BLUE: BLUE, DISH: DISH, POND: POND, stripEl: stripEl, base: ART };
+    STRIPS: STRIPS, STAND: STAND, FAR: FAR, BLUE: BLUE, DISH: DISH, POND: POND, FEEDER: FEEDER, stripEl: stripEl, base: ART };
 })();

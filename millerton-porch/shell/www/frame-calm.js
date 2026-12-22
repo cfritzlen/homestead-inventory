@@ -30,12 +30,32 @@
     return true;
   }
 
+  // Is this motion still the one the page's styles ask for on its element? When Yeti gets
+  // up his breathing is switched off, and the motion that was holding it must go with it.
+  function wanted(a, seen) {
+    var el = a.effect.target, name = a.animationName;
+    if (!name) return true;                             // not a style-sheet motion: not ours to judge
+    var names;
+    try { names = getComputedStyle(el).animationName.split(/,\s*/); } catch (err) { return true; }
+    if (names.indexOf(name) < 0) return false;          // the styles no longer ask for it
+    var mine = seen.get(el);
+    if (!mine) { mine = {}; seen.set(el, mine); }
+    if (mine[name]) return false;                       // a second copy of the same motion
+    mine[name] = true;
+    return true;
+  }
+
   function tick() {
     if (document.hidden) return;
-    var now = performance.now(), list = document.getAnimations();
+    var now = performance.now(), list = document.getAnimations(), seen = new Map();
     for (var i = 0; i < list.length; i++) {
       var a = list[i];
       if (!ambient(a)) continue;
+      // Reading the styles above can end a motion that was in the list a moment ago. Touching
+      // an ended motion would bring it back for good, with nothing left to stop it; over a
+      // night those piled up in their hundreds and kept the processor busy (2026-12-22).
+      if (a.playState === 'idle') continue;
+      if (!wanted(a, seen)) { starts.delete(a); a.cancel(); continue; }
       if (a.playState !== 'paused' || !starts.has(a)) {
         starts.set(a, now - (a.currentTime || 0));
         a.pause();
