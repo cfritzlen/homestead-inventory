@@ -194,10 +194,19 @@
   // Places that differ are in VIEWS below (swim, bank, heron, hen).
   var POND = {
     foot: { 'ducks': [19, 33], 'ducks-swim': [19, 30], 'geese': [28, 49], 'geese-swim': [28, 44], 'hen': [15, 28],
-      'juncos': [65, 73], 'ripples': [40, 20], 'deer': [50, 79], 'heron': [11, 48], 'leaf': [20, 22] },
-    still: { 'deer': [100, 82], 'heron': [29, 50], 'leaf': [40, 44] },
-    graze: [1250, 1400, 722], deer: [1310, 724], henX: [1468, 1540], juncos: [1752, 744]
+      'juncos': [65, 73], 'ripples': [40, 20], 'deer': [50, 79], 'heron': [11, 48], 'leaf': [20, 22], 'woodsman': [11, 46] },
+    still: { 'deer': [100, 82], 'heron': [29, 50], 'leaf': [40, 44], 'woodsman': [22, 46] },
+    graze: [1250, 1400, 722], deer: [1310, 724], henX: [1468, 1540], juncos: [1752, 744],
+    // the wild yeti (not the dog): gaps in the trees on the far shore where he may stand
+    woods: [[1395, 492], [1548, 490], [1668, 496]]
   };
+  // The wild yeti of the far woods: no painting, only a small dark shape among the trees
+  // (drawn here), with two pale eyes that show at night. A thing to be spotted, rarely.
+  var WOODSMAN = '<svg width="22" height="46" viewBox="0 0 22 46" aria-hidden="true"><g fill="#15141a">' +
+    '<ellipse cx="11" cy="6" rx="4.2" ry="5.2"/>' +
+    '<path d="M4 12 Q11 8 18 12 L19 28 Q18 31 16 30 L16 45 L12.6 45 L12 31 L10 31 L9.4 45 L6 45 L6 30 Q4 31 3 28 Z"/>' +
+    '<path d="M4.5 12 Q0.8 19 1.6 31 L4.6 31 Q5 21 6.4 15 Z"/><path d="M17.5 12 Q21.2 19 20.4 31 L17.4 31 Q17 21 15.6 15 Z"/></g>' +
+    '<g fill="#efe7bd" style="opacity:calc(var(--night, 0) * 0.85)"><circle cx="9.6" cy="5.8" r="0.65"/><circle cx="12.4" cy="5.8" r="0.65"/></g></svg>';
 
   function placed(cls, name, p) {
     return '<div class="piece ' + cls + '" style="left:' + p[0] + 'px;bottom:' + (1080 - p[1]) + 'px;transform:scale(' + p[2] + ')">' + pair(name) + '</div>';
@@ -430,7 +439,7 @@
       '<path d="M10 84h140" stroke-dasharray="3 5"/></svg>'
   };
 
-  MP.art = { buildScene: buildScene, icons: icons, rng: rng, viewEl: viewEl, VIEWS: VIEWS, GEO: GEO, pair: pair, solo: solo,
+  MP.art = { buildScene: buildScene, icons: icons, rng: rng, viewEl: viewEl, VIEWS: VIEWS, GEO: GEO, pair: pair, solo: solo, WOODSMAN: WOODSMAN,
     branchEl: branchEl, BRANCH_FOR: BRANCH_FOR,
     STRIPS: STRIPS, STAND: STAND, FAR: FAR, BLUE: BLUE, DISH: DISH, POND: POND, stripEl: stripEl, base: ART };
 })();

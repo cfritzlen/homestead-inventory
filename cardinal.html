@@ -67,6 +67,8 @@
   .item b { display: block; font-size: 16px; font-weight: 600; }
   .item span { display: block; font-size: 14px; opacity: .8; }
   .item button { flex: none; width: 52px; height: 52px; border: none; border-radius: 50%; background: #C9A54B; color: #1F3B2C; font-size: 20px; cursor: pointer; }
+  #playBox h3 { font-size: 15px; font-weight: 600; color: #6B6A55; margin: 14px 0 8px; }
+  #playBox .chip { font-size: 16px; padding: 10px 14px; }
   .foot { text-align: center; margin-top: 22px; }
   .foot a { color: #6B6A55; font-size: 14px; }
 </style>
@@ -151,6 +153,11 @@
   </div>
   <button class="big red" id="send" disabled>Send the cardinal</button>
   <div id="sentNote"></div>
+
+  <h2>Play with her porch</h2>
+  <div class="hint" style="margin-top:0">Each button makes one thing happen on Mama K's frame.</div>
+  <div id="playBox"></div>
+  <div class="hint" id="playHint"></div>
 
   <h2>The cardinal's trips</h2>
   <div class="list" id="list"><div class="hint">Looking…</div></div>
@@ -518,6 +525,49 @@
     // a reply counts as opened once it has been shown here
     if (justSeen.length) Auth.client.from('porch_messages').update({ opened_at: new Date().toISOString() }).in('id', justSeen).then(function () {});
   }
+
+  // ---- play with her porch ----
+  // One press, one thing on Mama K's porch: Yeti does a move, Blue comes, a visitor turns
+  // up at the pond, or the sky changes for two minutes and then puts itself back. Each
+  // press is a tiny file in the family's storage; her frame picks it up when it next looks
+  // for messages (every 15 seconds) and does only what is on this list. Nothing is saved.
+  var PLAYS = [
+    ['Yeti', 'yeti', [['pat', 'Pat him'], ['sit', 'Sit up'], ['stretch', 'Stretch'], ['shake', 'Shake'], ['patrol', 'Go on patrol'], ['home', 'Come home'], ['nap', 'Nap'], ['rest', 'Lie down']]],
+    ['Blue the cat', 'blue', [['visit', 'Come visit'], ['treats', 'Drop treats']]],
+    ['Visitors at the pond', 'visitor', [['ducks', 'Ducks'], ['geese', 'Geese'], ['hen', 'The hen'], ['deer', 'Deer'], ['heron', 'The heron'], ['juncos', 'Little birds'], ['woodsman', 'The yeti in the woods']]],
+    ['Time of day (for 2 minutes)', 'time', [['dawn', 'Sunrise'], ['noon', 'Noon'], ['dusk', 'Sunset'], ['night', 'Night']]],
+    ['Weather (for 2 minutes)', 'weather', [['clear', 'Clear'], ['partly', 'Partly cloudy'], ['overcast', 'Cloudy'], ['mist', 'Mist'], ['rain', 'Rain'], ['storm', 'Storm'], ['snow', 'Snow']]],
+    ['Season (for 2 minutes)', 'season', [['winter', 'Winter'], ['thaw', 'Thaw'], ['spring', 'Spring'], ['summer', 'Summer'], ['autumn', 'Autumn'], ['latefall', 'Late fall']]]
+  ];
+  var playAt = 0;
+  function drawPlay() {
+    var h = '';
+    PLAYS.forEach(function (g) {
+      h += '<h3>' + esc(g[0]) + '</h3><div class="chips">';
+      g[2].forEach(function (b) { h += '<button class="chip" data-do="' + g[1] + '" data-what="' + b[0] + '">' + esc(b[1]) + '</button>'; });
+      h += '</div>';
+    });
+    h += '<div class="chips" style="margin-top:14px"><button class="chip" data-do="real">Back to the real sky</button></div>';
+    $('playBox').innerHTML = h;
+  }
+  function playSend(what, how) {
+    var note = JSON.stringify({ do: what, what: how, at: new Date().toISOString() });
+    return store().upload(hh + '/frame/play/' + Date.now() + '-' + uuid().slice(0, 8) + '.json', new Blob([note], { type: 'application/json' }), { contentType: 'application/json' });
+  }
+  $('playBox').addEventListener('click', async function (e) {
+    var b = e.target.closest ? e.target.closest('[data-do]') : null;
+    if (!b || !hh) return;
+    if (Date.now() - playAt < 1500) return;           // a mashed button is sent once
+    playAt = Date.now();
+    var g = b.getAttribute('data-do'), k = b.getAttribute('data-what'), hint = $('playHint');
+    hint.textContent = 'Sending…';
+    try {
+      var rs = g === 'real' ? await Promise.all([playSend('time', 'now'), playSend('season', 'now'), playSend('weather', 'now')]) : [await playSend(g, k)];
+      for (var i = 0; i < rs.length; i++) if (rs[i].error) throw rs[i].error;
+      hint.textContent = 'Sent: ' + b.textContent + '. Her porch does it within about 15 seconds' + (g === 'visitor' ? ', if that visitor can come out in today\u2019s weather.' : '.');
+    } catch (err) { hint.textContent = 'That could not be sent. Check the connection.'; }
+  });
+  drawPlay();
 
   async function init() {
     micIdle(); vidIdle();

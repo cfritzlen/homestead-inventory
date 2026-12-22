@@ -220,6 +220,7 @@
     if (playOnly) return;
     flow.queue.push(normalize(msg));
     pump();
+    if (noteBar && flow.state === 'waiting') showMore();   // one arrived while another waits on the rail
   }
 
   function pump() {
@@ -267,6 +268,15 @@
     document.getElementById('noteBarWave').innerHTML = k === 'voice' ? waveHtml(msg.id, 26, 'mini') : '';
     document.getElementById('noteBarTime').textContent = k === 'voice' ? fmt(msg.seconds) : (k === 'video' && msg.videoSeconds) ? fmt(msg.videoSeconds) : '';
     noteBar.className = 'kind-' + k;
+    showMore();
+  }
+  // A small tag on the bar's top edge when more are waiting behind this one. They still
+  // come one at a time; this only tells her the cardinal has more to bring.
+  function showMore() {
+    var tag = noteBar.querySelector('.nb-more'), n = flow.queue.length;
+    if (!tag) { tag = document.createElement('span'); tag.className = 'nb-more'; noteBar.appendChild(tag); }
+    tag.textContent = n ? (n === 1 ? '1 more waiting' : n + ' more waiting') : '';
+    tag.style.display = n ? '' : 'none';
   }
   function hideBar() { noteBar.className = 'hidden'; }
 
@@ -534,6 +544,24 @@
         '<div class="act-area">' + actionsHtml(mode) + '</div></section>';
       showPanel(html, 'center');
     }
+    markLongWords();
+  }
+
+  // A long note scrolls inside its own space, so the pictures and the reply buttons keep
+  // theirs. When there is more below, the words fade out at the bottom and a gold bar
+  // shows at the side; the fade goes once she has reached the end.
+  function markLongWords() {
+    var els = panels.querySelectorAll('.pc-words, .gp-words, .paper .hand:not(.sig)');
+    for (var i = 0; i < els.length; i++) (function (el) {
+      function look() {
+        var more = el.scrollHeight - el.clientHeight > 6;
+        el.classList.toggle('scrolls', more);
+        el.classList.toggle('at-end', more && el.scrollTop + el.clientHeight >= el.scrollHeight - 6);
+      }
+      el.addEventListener('scroll', look);
+      look();
+      setTimeout(look, 700);      // again once the pictures and the handwriting font have settled
+    })(els[i]);
   }
 
   function dateLine(d) {
@@ -1112,6 +1140,26 @@
     if (!playOnly) { // her things: the kids' play porch leaves them alone
       document.getElementById('cardinal').addEventListener('click', function () { if (!stage.classList.contains('panel-open')) openWaiting(); });
       noteBar.addEventListener('click', openWaiting);
+      // A tap on Yeti: he does one of his small things. A pat (he looks round and wags),
+      // or he sits up, stretches or shakes. Never the same twice running, and not the
+      // ones that take him away (patrol, nap). While he is away, or minding a message,
+      // a tap does nothing.
+      var yetiLast = '', yetiAt = 0;
+      document.getElementById('yeti').addEventListener('click', function () {
+        if (stage.classList.contains('panel-open') || Date.now() - yetiAt < 2500) return;
+        var moves = ['pat', 'sit', 'stretch', 'shake'].filter(function (m) { return m !== yetiLast; });
+        var m = moves[Math.floor(Math.random() * moves.length)], r;
+        try { r = m === 'pat' ? S.yeti.pet() : S.yeti.debug(m); } catch (e) { return; }
+        if (r !== m) return;                                   // busy or away: nothing happens
+        yetiLast = m; yetiAt = Date.now();
+        if (m === 'pat' && MP.sound && MP.sound.pat) MP.sound.pat();
+      });
+      // Calling him in: while he is out on his rounds, a tap on his empty blanket, or on
+      // him far off by the pond, brings him home.
+      function callYeti() { if (!stage.classList.contains('panel-open') && S.yeti.away()) { try { S.yeti.debug('home'); } catch (e) { /* not now */ } } }
+      var blanketEl = document.getElementById('blanket'), farEl = document.getElementById('farYeti');
+      if (blanketEl) blanketEl.addEventListener('click', callYeti);
+      if (farEl) farEl.addEventListener('click', callYeti);
       document.getElementById('bell').addEventListener('click', function () {
         var b = document.querySelector('#bell .bellSwing');
         if (b) { b.classList.remove('ring'); void b.getBoundingClientRect(); b.classList.add('ring'); }
