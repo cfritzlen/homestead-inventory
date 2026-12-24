@@ -1633,6 +1633,8 @@
       var day = alt > 1, snowing = weather === 'snow';
       if (kind === 'flock') return !!view && alt > -2 && weather !== 'storm';   // out all day, rain or shine
       // the chickens: out by day on open ground; they keep in for rain, falling snow and snow cover
+      // night: hens up in the trees behind the coop, the ducks and geese asleep by the pond
+      if (kind === 'roost') return !!view && alt <= -2 && weather !== 'storm';
       if (kind === 'chickens') return !!view && day && weather !== 'rain' && weather !== 'storm' && !snowing && view !== 'winter';
       if (!view || weather === 'rain' || weather === 'storm') return false;
       if (how === 'swim') return !!V().swim;
@@ -1642,13 +1644,13 @@
       if (kind === 'heron') return !snowing && !!V().heron && !yeti.away() && !bird.isHere();
       if (kind === 'juncos') return alt > -1 && (snowing || view === 'winter' || view === 'frozen' || view === 'thaw' || view === 'late-fall') && !yeti.walking() && !bird.isHere();
       if (kind === 'leaf') return view === 'autumn' && !snowing && !reduced;
-      if (kind === 'woodsman') return weather !== 'mist';
+      if (kind === 'woodsman') return false;   // taken out 2026-12-23: the dark shape in the woods was frightening
       if (kind === 'feeder') return day && !!$.feederLife && !!todayBird();
       return false;
     }
     // the ways a kind can come now, the usual one first
     function ways(kind) {
-      var w = kind === 'ducks' || kind === 'geese' ? ['swim', 'walk'] : kind === 'feeder' || kind === 'flock' || kind === 'chickens' || KINDS.indexOf(kind) >= 0 ? ['only'] : [];
+      var w = kind === 'ducks' || kind === 'geese' ? ['swim', 'walk'] : kind === 'feeder' || kind === 'flock' || kind === 'chickens' || kind === 'roost' || KINDS.indexOf(kind) >= 0 ? ['only'] : [];
       return w.filter(function (h) { return fits(kind, h); });
     }
     // how readily each comes by itself
@@ -1672,9 +1674,10 @@
     // hung from the foot point at scale s. Nearer ones (lower on the screen) lie on top.
     function mover(layer, name, s) {
       var base = name.replace(/-\d$/, ''), S = MP.art.STRIPS[name], st = P.still[base];
-      var F = P.foot[base] || MP.art.FEEDER.foot;      // the feeder's birds all stand on one point
+      // every chicken colour stands on the same point as the black hen
+      var F = P.foot[base] || P.foot[base.replace(/^(hen(big)?)-.*$/, '$1')] || MP.art.FEEDER.foot;      // the feeder's birds all stand on one point
       var el = document.createElement('div'), go = document.createElement('div'), fl = document.createElement('div'), bx = document.createElement('div');
-      var m = { el: el, flip: fl, x: 0, y: 0, dir: 1, s: s };
+      var m = { el: el, flip: fl, x: 0, y: 0, dir: 1, s: s, name: name };
       el.className = 'an'; go.className = 'anGo'; fl.className = 'anFlip'; bx.className = 'anBox';
       bx.style.cssText = 'left:' + (-F[0] * s).toFixed(1) + 'px;top:' + (-F[1] * s).toFixed(1) + 'px;transform:scale(' + s.toFixed(3) + ')';
       if (S) {
@@ -2024,59 +2027,156 @@
       }
     }
     // ---- the chickens ----
-    // The family's thirty or so hens, a loose cluster on the grass by the coop all day,
-    // each pecking about and wandering a few steps; every few minutes the cluster as a
-    // whole drifts along the lawn. Whichever chicken paintings there are get shared out
-    // among them (MP.art.STRIPS names beginning 'hen'), so they do not all look alike.
-    // Small stepped moves, like the flock, to keep the picture frame cool.
-    var CHICKENS = 30, CHICKEN_S = 0.62;
+    // The family's chickens (MP.art.POND.chickens says how many of each colour) are never
+    // in a clump: they are all over the lawn in ones and twos, each pecking about its own
+    // patch and now and then setting off for another. One small band of four or five
+    // wanders about together. Most are out on the lawn above the rail; a few are on the
+    // near lawn, seen between the balusters, and every so often one comes up onto the
+    // porch for a look round. They move in hops (see hop), to keep the picture frame cool.
+    var CHICKEN_PX = 18.6;      // how tall a chicken is out on the lawn
     async function chickens(v) {
-      var vw = V(), names = Object.keys(MP.art.STRIPS).filter(function (n) { return /^hen(-|$)/.test(n); }), birds = [], i;
-      var z = { x0: 1415, x1: 1690, y0: vw.hen - 6, y1: Math.min(vw.hen + 6, 738) };
-      var c = { x: rand(z.x0 + 70, z.x1 - 70), y: (z.y0 + z.y1) / 2 };
-      function spot() { return [clamp(c.x + rand(-1, 1) * rand(10, 85), z.x0, z.x1), rand(z.y0, z.y1)]; }
-      async function walk(b, x, y) {
-        await hop(v, b.m, x, y, 8, [0, 1, 2], 240);
-      }
-      async function moment(b) {
-        var m = b.m, r = Math.random();
-        b.busy = true;
-        if (r < 0.58) {                              // head down, a few pecks, up again
-          m.strip.show(3); await v.sleep(170);
-          if (!v.live) return;
-          m.strip.show(4); await v.sleep(170);
-          for (var k = int(1, 4); k > 0 && v.live; k--) {
-            m.strip.show(5);
-            await v.sleep(rand(250, 600));
-            if (!v.live) return;
-            m.strip.show(4);
-            await v.sleep(160);
-          }
-          if (v.live) { m.strip.show(3); await v.sleep(220); }
-          if (v.live) m.strip.show(0);
-        } else if (r < 0.88) { var p = spot(); await walk(b, clamp(p[0], m.x - 34, m.x + 34), clamp(p[1], m.y - 4, m.y + 4)); }
-        else m.face(-m.dir);
-        b.busy = false;
-      }
-      for (i = 0; i < CHICKENS; i++) {
-        var m = v.add($.pondLife, names[i % names.length], CHICKEN_S * rand(0.92, 1.08)), p0 = spot();
-        m.at(p0[0], p0[1]);
+      var vw = V(), S = MP.art.STRIPS, mix = P.chickens, kinds = [], birds = [], i, j;
+      for (i = 0; i < mix.length; i++) for (j = 0; j < mix[i][1]; j++) kinds.push(S[mix[i][0]] ? mix[i][0] : 'hen');
+      kinds.sort(function () { return Math.random() - 0.5; });
+      var far = { x0: 905, x1: 1885, y0: vw.hen - 8, y1: 744 };            // above the rail, clear of the water
+      var near = { x0: 1050, x1: 1825, y0: 815, y1: 945 };                 // between the balusters
+      function big(kind) { var b = kind.replace(/^hen/, 'henbig'); return S[b] ? b : 'henbig'; }
+      function px(y) { return y < 780 ? CHICKEN_PX : CHICKEN_PX * (1 + (y - vw.hen) / 150); }   // nearer is bigger
+      function make(b, x, y) {
+        var nearBy = y >= 780, name = nearBy ? big(b.kind) : b.kind;
+        var m = v.add($.pondLife, name, px(y) / S[name].fh * rand(0.94, 1.06));
+        m.at(x, y);
         m.face(Math.random() < 0.5 ? 1 : -1);
         m.strip.show(Math.random() < 0.3 ? 3 : 0);
-        birds.push({ m: m, busy: false });
+        b.m = m; b.z = nearBy ? near : far;
+        return m;
       }
-      await ready(birds.map(function (b) { return b.m; }));
+      async function walk(b, x, y, m) {
+        m = m || b.m;
+        await hop(v, m, x, y, 8 * m.s * S[m.name].fh / CHICKEN_PX, [0, 1, 2], 240);
+      }
+      async function peck(m) {                       // head down, a few pecks, up again
+        m.strip.show(3); await v.sleep(170);
+        if (!v.live) return;
+        m.strip.show(4); await v.sleep(170);
+        for (var k = int(1, 4); k > 0 && v.live; k--) {
+          m.strip.show(5);
+          await v.sleep(rand(250, 600));
+          if (!v.live) return;
+          m.strip.show(4);
+          await v.sleep(160);
+        }
+        if (v.live) { m.strip.show(3); await v.sleep(220); }
+        if (v.live) m.strip.show(0);
+      }
+      function patch(b) {                            // where it is pecking about: its own patch, or the band's
+        var h = b.band || b.home, w = b.band ? 26 : 38, z = b.z;
+        return [clamp(h.x + rand(-w, w), z.x0, z.x1), clamp(h.y + rand(-7, 7), z.y0, z.y1)];
+      }
+      async function moment(b) {
+        var m = b.m, r = Math.random(), z = b.z, p;
+        b.busy = true;
+        if (b.band && Math.abs(m.x - b.band.x) > 60) { p = patch(b); await walk(b, p[0], p[1]); }       // catch the band up
+        else if (r < 0.5) await peck(m);
+        else if (r < 0.84) { p = patch(b); await walk(b, clamp(p[0], m.x - 36, m.x + 36), p[1]); }
+        else if (r < 0.9 && !b.band) {               // off to another part of the lawn
+          b.home = { x: clamp(b.home.x + rand(-1, 1) * rand(90, 260), z.x0, z.x1), y: rand(z.y0, z.y1) };
+          await walk(b, b.home.x, b.home.y);
+        } else m.face(-m.dir);
+        b.busy = false;
+      }
+      // one of them up on the porch: in along the boards from the right, a look round, out again
+      async function porchVisit() {
+        if (!$.railLife || reduced) return;
+        var name = big(kinds[int(0, kinds.length - 1)]), m = v.add($.railLife, name, 0.74 * rand(0.95, 1.05));
+        var y = rand(1030, 1052), x = rand(1320, 1740);
+        m.at(1990, y); m.face(-1); m.strip.show(0);
+        await ready([m]);
+        if (!v.live) return;
+        m.on(300);
+        await hop(v, m, x, y, 42, [0, 1, 2], 240);
+        for (var k = int(3, 6); k > 0 && v.live; k--) {
+          await v.sleep(rand(700, 2200));
+          if (!v.live) return;
+          if (Math.random() < 0.6) await peck(m);
+          else { x = clamp(x + rand(-150, 150), 1260, 1780); await hop(v, m, x, y, 42, [0, 1, 2], 240); }
+        }
+        if (!v.live) return;
+        await v.sleep(rand(600, 1500));
+        await hop(v, m, 1990, y, 42, [0, 1, 2], 240);
+        m.off(300);
+        setTimeout(function () { m.remove(); v.ms = v.ms.filter(function (q) { return q !== m; }); }, 500);
+      }
+      // the band of four or five, and where it is now; then everyone else in ones and twos
+      var band = { x: rand(far.x0 + 120, far.x1 - 120), y: rand(far.y0, far.y1) }, nBand = int(4, 5), nNear = 5, last = null;
+      for (i = 0; i < kinds.length; i++) {
+        var b = { kind: kinds[i], busy: false }, z = i < nBand ? far : i < nBand + nNear ? near : far;
+        if (i < nBand) b.band = band;
+        else if (last && last.z === z && Math.random() < 0.3) { b.home = { x: last.home.x + rand(-24, 24), y: last.home.y }; }   // a pair
+        else b.home = { x: z.x0 + (z.x1 - z.x0) * ((i * 0.618034) % 1), y: rand(z.y0, z.y1) };      // spread along the lawn
+        b.z = z;
+        var p0 = patch(b);
+        make(b, p0[0], p0[1]);
+        if (b.home) last = b;
+        birds.push(b);
+      }
+      await ready(birds.map(function (q) { return q.m; }));
       if (!v.live) return;
       for (i = 0; i < birds.length; i++) birds[i].m.on(2500);
-      var drift = now() + mins(3, 7);
+      var bandAt = now() + rand(40, 100) * 1000, porchAt = now() + mins(4, 10) / Math.min(FAST, 3), onPorch = false;
       while (v.live) {
         await v.sleep(rand(1300, 3000) / Math.min(FAST, 3));
         if (!v.live) return;
         if (reduced) continue;
-        if (now() > drift) { c.x = rand(z.x0 + 70, z.x1 - 70); drift = now() + mins(3, 7); }   // they follow in their own time
-        var b = birds[int(0, birds.length - 1)];
-        if (!b.busy) moment(b).catch(function () { b.busy = false; });
+        if (now() > bandAt) {                        // the band wanders on; its hens follow in their own time
+          band.x = clamp(band.x + rand(-1, 1) * rand(80, 240), far.x0 + 40, far.x1 - 40); band.y = rand(far.y0, far.y1);
+          bandAt = now() + rand(40, 100) * 1000;
+        }
+        if (now() > porchAt && !onPorch) {
+          onPorch = true;
+          porchVisit().catch(function () {}).then(function () { onPorch = false; porchAt = now() + mins(5, 12) / Math.min(FAST, 3); });
+        }
+        var c = birds[int(0, birds.length - 1)];
+        if (!c.busy) moment(c).catch(function () { c.busy = false; });
       }
+    }
+    // ---- the night roost ----
+    // After dark some of the hens are up in the trees behind the coop, and (when there is
+    // no snow on the ground) the ducks and geese sleep lying down on the grass at the left
+    // end of the pond. Nothing here moves, so it costs the picture frame nothing. The
+    // sleepers are the swimming paintings (a bird with no legs showing, sat down) cut off
+    // at the waterline, head tucked.
+    async function roost(v) {
+      var vw = V(), S = MP.art.STRIPS, mix = P.chickens, ms = [], i, m;
+      var kinds = [];
+      for (i = 0; i < mix.length; i++) kinds.push(S[mix[i][0]] ? mix[i][0] : 'hen');
+      for (i = 0; i < 7; i++) {
+        var t = P.roost[i % P.roost.length];
+        m = v.add($.pondLife, kinds[i % kinds.length], 0.8);
+        m.flip.style.filter = 'brightness(2)';      // or a dark hen in a dark tree is not there at all
+        m.at(vw.coop[0] + t[0] + rand(-4, 4), vw.coop[1] + t[1]);
+        m.face(Math.random() < 0.5 ? 1 : -1);
+        m.strip.show(0);
+        ms.push(m);
+      }
+      if (view !== 'winter') {
+        var y0 = vw.shore[1] - 14, y1 = 744, gx = rand(905, 1010);
+        for (var kind in FLOCK) for (i = 0; i < FLOCK[kind]; i++) {
+          var name = kind + '-swim', F = P.foot[name];
+          m = v.add($.pondLife, name, FLOCK_S);
+          m.flip.firstChild.firstChild.style.clipPath = 'inset(0 0 ' + (S[name].fh - F[1] + 1) + 'px 0)';
+          if (kind === 'geese') m.at(gx + rand(-26, 26), rand(y0 + 8, y1));
+          else m.at(rand(0, 1) < 0.75 ? rand(880, 1045) : rand(640, 880), rand(y0, y1));
+          m.face(Math.random() < 0.5 ? 1 : -1);
+          m.strip.show(2);
+          m.flip.style.filter = 'brightness(1.5)';      // pale shapes on the dark grass
+          ms.push(m);
+        }
+      }
+      await ready(ms);
+      if (!v.live) return;
+      for (i = 0; i < ms.length; i++) ms[i].on(4000);
+      while (v.live) await v.sleep(60000);
     }
     var flockT = null;
     function flockPlan(ms) {
@@ -2084,8 +2184,11 @@
       flockT = later(ms, function () {
         flockPlan(20000 / Math.min(FAST, 3));
         if (quiet || now() < holdUntil) return;
+        // at dusk and dawn one lot goes as the other comes, without waiting for the next weather update
+        ['flock', 'chickens', 'roost'].forEach(function (k) { if (out[k] && !fits(k, 'only')) leave(k, 2500); });
         if (!out.flock) begin('flock', null, true);
         if (!out.chickens) begin('chickens', null, true);
+        if (!out.roost) begin('roost', null, true);
       });
     }
 
@@ -2319,7 +2422,7 @@
       return cssOK;
     }
 
-    var ROUTINE = { swim: swim, walk: walk, hen: hen, deer: deer, heron: heron, juncos: juncos, leaf: leaf, woodsman: woodsman, feeder: feederBird, flock: flock, chickens: chickens };
+    var ROUTINE = { swim: swim, walk: walk, hen: hen, deer: deer, heron: heron, juncos: juncos, leaf: leaf, woodsman: woodsman, feeder: feederBird, flock: flock, chickens: chickens, roost: roost };
 
     // ---- coming out ----
     // how: 'swim' or 'walk' to ask for one way; left out, the usual way (walking a
@@ -2363,7 +2466,7 @@
         plan(mins(1, 3));
         if (quiet || now() < holdUntil) return;
         var n = 0;
-        for (var k in out) if (k !== 'leaf' && k !== 'feeder' && k !== 'flock' && k !== 'chickens') n++;
+        for (var k in out) if (k !== 'leaf' && k !== 'feeder' && k !== 'flock' && k !== 'chickens' && k !== 'roost') n++;
         if (n >= 2 || (n === 1 && Math.random() > 0.3)) return;   // never busy
         if (alt <= -6 && Math.random() > 0.15) return;            // the night is quiet
         k = pick();

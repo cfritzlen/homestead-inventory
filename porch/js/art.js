@@ -126,6 +126,8 @@
     'geese':               { n: 4, fw: 56, fh: 52, g: 'pond' },
     'geese-swim':          { n: 4, fw: 56, fh: 52, g: 'pond' },
     'hen':                 { n: 6, fw: 30, fh: 30, g: 'pond' },    // walk 0-2; head forward, down, pecking
+    // the same hen four times the size, for the near lawn and the porch (porch/art/make-chickens.py)
+    'henbig':              { n: 6, fw: 120, fh: 120, g: 'pond' },
     'juncos':              { n: 4, fw: 131, fh: 78, g: 'rail' },   // two birds: both up, left pecks, both, right
     'ripples':             { n: 4, fw: 80, fh: 40, g: 'pond' }     // a ring spreading on the water
   };
@@ -219,9 +221,14 @@
   // the letterbox post and the coop: Yeti on his blanket hides the lawn to the left.
   // Places that differ are in VIEWS below (swim, bank, heron, hen).
   var POND = {
-    foot: { 'ducks': [19, 33], 'ducks-swim': [19, 30], 'geese': [28, 49], 'geese-swim': [28, 44], 'hen': [15, 28],
+    foot: { 'ducks': [19, 33], 'ducks-swim': [19, 30], 'geese': [28, 49], 'geese-swim': [28, 44], 'hen': [15, 28], 'henbig': [60, 112],
       'juncos': [65, 73], 'ripples': [40, 20], 'deer': [50, 79], 'heron': [11, 48], 'leaf': [20, 22], 'woodsman': [11, 46] },
     still: { 'deer': [100, 82], 'heron': [29, 50], 'leaf': [40, 44], 'woodsman': [22, 46] },
+    // the family's chickens: [strip, how many]. A colour with no painting yet (no STRIPS
+    // line 'hen-<colour>' and 'henbig-<colour>') is shown as the black hen until it has one.
+    chickens: [['hen', 5], ['hen-bw', 2], ['hen-grey', 5], ['hen-red', 5], ['hen-white', 8]],
+    // where hens roost at night, in the trees behind the coop: [right of the coop's left edge, above its foot]
+    roost: [[150, -118], [186, -150], [214, -104], [238, -168], [262, -128], [176, -196], [286, -96]],
     graze: [1250, 1400, 722], deer: [1310, 724], henX: [1468, 1540], juncos: [1752, 744],
     // the wild yeti (not the dog): gaps in the trees on the far shore where he may stand
     woods: [[1395, 492], [1548, 490], [1668, 496]]
