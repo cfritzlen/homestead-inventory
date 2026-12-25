@@ -178,12 +178,18 @@
   setInterval(function () { if (!document.hidden) { weather(); ground(); } }, WEATHER_EVERY);
 
   // ---- earlier letters ----
+  // Asked for again until the answer comes: after a power cut the frame is up before its
+  // Wi-Fi is, and the first ask used to fail quietly and leave the letterbox empty until
+  // the next letter was opened. Then looked at again every ten minutes.
+  var lettersT = null;
   async function loadLetters() {
+    clearTimeout(lettersT);
     try {
       var rows = (await PorchData.letters()).slice(0, LETTERS_SHOWN), list = [];
       for (var i = 0; i < rows.length; i++) list.push(await PorchData.open(rows[i]));
       Porch.setLetters(list);
-    } catch (e) {}
+      lettersT = setTimeout(loadLetters, 10 * 60 * 1000);
+    } catch (e) { lettersT = setTimeout(loadLetters, 30 * 1000); }
   }
 
   // ---- the Pollyanna Press: the newest edition, with the ones before it kept ----
