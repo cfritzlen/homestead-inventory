@@ -130,6 +130,8 @@ body.land .fnav span{position:absolute;left:0;right:0;bottom:0;text-align:center
 .bgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;clear:both}
 .bc{background:var(--bg2);border-radius:12px;padding:10px 8px 6px;text-align:center}
 .bc b{display:block;font-size:16px;margin-top:2px}
+button.bc{color:inherit;font:inherit;cursor:pointer;width:100%}
+.cname{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:4px;padding:2px 14px;border-radius:10px;background:var(--paper);color:var(--word);font-size:calc(30px*var(--t));white-space:nowrap;z-index:5}
 /* soccer bingo */
 .pitch{position:absolute;left:0;right:0;top:0;height:30%;background:repeating-linear-gradient(90deg,#2f8f4a 0 40px,#38a055 40px 80px);overflow:hidden}
 .net{position:absolute;left:18%;right:18%;top:10%;bottom:28%;border:5px solid #fff;border-bottom:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.35) 0 2px,transparent 2px 14px),repeating-linear-gradient(90deg,rgba(255,255,255,.35) 0 2px,transparent 2px 14px)}
@@ -550,7 +552,10 @@ function speller(){
   function book(){
     var b=mk('div','book'),x=mk('button','bx','✖');x.onclick=function(){stage.removeChild(b)};b.appendChild(x);
     var g=mk('div','bgrid');b.appendChild(g);
-    for(var i=0;i<P.crit;i++){var c=mk('div','bc',monsterSVG(i)+'<b></b>');c.querySelector('b').textContent=critName(i);g.appendChild(c)}
+    for(var i=0;i<P.crit;i++)(function(nm){
+      var c=mk('button','bc tap',monsterSVG(i)+'<b></b>');c.querySelector('b').textContent=nm;
+      c.onclick=function(){fx(c,'pop');say(nm+'!')};g.appendChild(c);
+    })(critName(i));
     for(i=0;i<3;i++)g.appendChild(mk('div','bc',eggSVG(P.crit+i,0)+'<b>?</b>'));
     stage.appendChild(b);
   }
@@ -576,7 +581,10 @@ function speller(){
         lock=true;hit(word,clean);sayW(word);P.egg++;
         if(P.egg<3){save();nest.innerHTML=eggSVG(P.crit,P.egg);fx(nest,'wig');dots.children[P.egg-1].className='on';T(round,1500);return}
         P.egg=0;var id=P.crit;P.crit++;save();
-        T(function(){nest.innerHTML=monsterSVG(id);fx(nest,'pop');party();say('You hatched '+critName(id)+'!');bb.textContent='📖 '+P.crit},700);
+        T(function(){
+          var nm=critName(id);nest.innerHTML=monsterSVG(id)+'<b class="cname"></b>';nest.querySelector('b').textContent=nm;dots.style.visibility='hidden';
+          nest.style.cursor='pointer';nest.onclick=function(){fx(nest,'pop');say(nm+'!')};
+          fx(nest,'pop');party();T(function(){say(nm+'!')},500);bb.textContent='📖 '+P.crit},700);
         T(round,3600);
       };
       tl.appendChild(b);
