@@ -2085,12 +2085,13 @@
         } else m.face(-m.dir);
         b.busy = false;
       }
-      // one of them up on the porch: in along the boards from the right, a look round, out again
+      // one of them up on the porch: up over the front edge onto the open boards by Blue's dish
+      // (the good-news card covers the floor to the right), a look round, and off the way she came
       async function porchVisit() {
         if (!$.railLife || reduced) return;
         var name = big(kinds[int(0, kinds.length - 1)]), m = v.add($.railLife, name, 0.74 * rand(0.95, 1.05));
-        var y = rand(1030, 1052), x = rand(1320, 1740);
-        m.at(1990, y); m.face(-1); m.strip.show(0);
+        var y = rand(1040, 1058), x = rand(1060, 1225), door = rand(1150, 1225);
+        m.at(door, 1200); m.face(x < door ? -1 : 1); m.strip.show(0);
         await ready([m]);
         if (!v.live) return;
         m.on(300);
@@ -2099,11 +2100,11 @@
           await v.sleep(rand(700, 2200));
           if (!v.live) return;
           if (Math.random() < 0.6) await peck(m);
-          else { x = clamp(x + rand(-150, 150), 1260, 1780); await hop(v, m, x, y, 42, [0, 1, 2], 240); }
+          else { x = clamp(x + rand(-90, 90), 1050, 1232); await hop(v, m, x, y, 42, [0, 1, 2], 240); }
         }
         if (!v.live) return;
         await v.sleep(rand(600, 1500));
-        await hop(v, m, 1990, y, 42, [0, 1, 2], 240);
+        await hop(v, m, door, 1200, 42, [0, 1, 2], 240);
         m.off(300);
         setTimeout(function () { m.remove(); v.ms = v.ms.filter(function (q) { return q !== m; }); }, 500);
       }

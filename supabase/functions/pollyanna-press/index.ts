@@ -91,6 +91,8 @@ const HOUSE_RULES = `The Pollyanna Press is a small daily paper of good news for
 
 What belongs in it: people helping people; animals and the natural world; wins in science and medicine; teachers, pupils, schools and libraries; small-town kindness; craft, music, gardens, books. A story from Millerton, Dutchess County or the Hudson Valley is especially welcome when a good one exists, but never force one.
 
+Any happy story belongs, not only animal stories. Keep the paper varied from day to day: no more than one item in an edition is about animals, and an animal story does not lead when a recent lead was about animals.
+
 What never belongs: politics, elections and government fights; crime, courts and violence; war; disasters, accidents and deaths (even with a brave rescue attached); illness stories that dwell on suffering; celebrity gossip; money markets; anything disputed, alarming or sad; fundraising appeals; advertising dressed as news.`;
 
 // Step 1: the reporter.
@@ -102,7 +104,7 @@ async function research(today: string, recent: string[]) {
 
 Today is ${today}. Search the news for stories for tomorrow morning's edition. Look for things reported in the last few days by established news outlets, public broadcasters, universities, museums, parks and wildlife bodies or good local papers. Skip anything you can only see behind a paywall, and anything you cannot find reported by a source you would trust.
 
-${recent.length ? `These headlines ran recently, so find different stories:\n- ${recent.join('\n- ')}\n\n` : ''}Come back with six to eight candidate stories. For each one give: what happened, with the names, places, numbers and dates a writer would need; when it was reported; the name of the outlet; and the exact address of the page you found it on, copied from the search results. Report only what the sources say. Plain notes are fine, I will do the writing.`,
+${recent.length ? `These headlines ran recently, so find different stories:\n- ${recent.join('\n- ')}\n\n` : ''}Come back with six to eight candidate stories of at least four different kinds (see what belongs in the paper), no more than two of them about animals, so search for people, science, schools, towns, arts and gardens as well as wildlife. For each one give: what happened, with the names, places, numbers and dates a writer would need; when it was reported; the name of the outlet; and the exact address of the page you found it on, copied from the search results. Report only what the sources say. Plain notes are fine, I will do the writing.`,
   }];
   const tools = [{
     type: 'web_search_20260318', name: 'web_search', max_uses: MAX_SEARCHES, allowed_callers: ['direct'],
@@ -150,7 +152,7 @@ async function write(today: string, notes: string, recent: string[]) {
       role: 'user',
       content: `${HOUSE_RULES}
 
-You are the editor. Today is ${today}. Below are a reporter's notes. Choose the one story that would most gladden this reader for the lead, and up to ${MAX_BRIEFS} others as short items. Leave out anything that breaks the rules above or that you are not sure is true; two good stories are better than four doubtful ones. If no story is fit to lead, set ok to false.${recent.length ? `\n\nRecently run, so do not repeat: ${recent.join('; ')}.` : ''}
+You are the editor. Today is ${today}. Below are a reporter's notes. Choose the one story that would most gladden this reader for the lead, and up to ${MAX_BRIEFS} others as short items, of different kinds from one another: at most one about animals, and not an animal story for the lead if the recently run headlines below already lean that way. Leave out anything that breaks the rules above or that you are not sure is true; two good stories are better than four doubtful ones. If no story is fit to lead, set ok to false.${recent.length ? `\n\nRecently run, so do not repeat: ${recent.join('; ')}.` : ''}
 
 How to write it:
 - Write every story fresh in your own words. Do not copy sentences from the source and do not quote anyone at length.
