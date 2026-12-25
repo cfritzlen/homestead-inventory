@@ -130,6 +130,8 @@ body.land .fnav span{position:absolute;left:0;right:0;bottom:0;text-align:center
 .bgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;clear:both}
 .bc{background:var(--bg2);border-radius:12px;padding:10px 8px 6px;text-align:center}
 .bc b{display:block;font-size:16px;margin-top:2px}
+button.bc{color:inherit;font:inherit;cursor:pointer;width:100%}
+.cname{position:absolute;left:50%;top:100%;transform:translateX(-50%);margin-top:4px;padding:2px 14px;border-radius:10px;background:var(--paper);color:var(--word);font-size:calc(30px*var(--t));white-space:nowrap;z-index:5}
 /* soccer bingo */
 .pitch{position:absolute;left:0;right:0;top:0;height:30%;background:repeating-linear-gradient(90deg,#2f8f4a 0 40px,#38a055 40px 80px);overflow:hidden}
 .net{position:absolute;left:18%;right:18%;top:10%;bottom:28%;border:5px solid #fff;border-bottom:0;background:repeating-linear-gradient(0deg,rgba(255,255,255,.35) 0 2px,transparent 2px 14px),repeating-linear-gradient(90deg,rgba(255,255,255,.35) 0 2px,transparent 2px 14px)}
@@ -244,7 +246,7 @@ var SENT=['I can run','I see you','Look at me','We can play','Come and see','I l
 
 var $=function(id){return document.getElementById(id)};
 var stage=$('stage'),tabsEl=$('tabs');
-var cur=0,raf=0,timers=[],ac=null,ctts=null,target='',spoken='',S=1,land=false;
+var cur=0,raf=0,timers=[],ac=null,ctts=null,target='',spoken='',sent='',S=1,land=false;
 // size everything for this screen: bigger on tablets, a side rail of tabs when held sideways
 function fit(){var iw=window.innerWidth,ih=window.innerHeight;land=iw>ih*1.15;S=Math.max(1,Math.min(2.4,Math.min(iw,ih)/400));
   document.body.classList.toggle('land',land);document.body.style.setProperty('--s',S);document.body.style.setProperty('--t',Math.min(S,1.5))}
@@ -301,6 +303,7 @@ var snd={
 try{if(window.claude&&window.claude.use)window.claude.use('tts').then(function(t){ctts=t}).catch(function(){})}catch(e){}
 function synth(t){try{var s=window.speechSynthesis;if(!s)return;s.cancel();var u=new SpeechSynthesisUtterance(t);u.rate=.8;s.speak(u)}catch(e){}}
 function say(t){
+  seqN++;
   if(P.mute)return;
   if(ctts){try{ctts.speak(t,{rate:.85,language:'en'}).catch(function(e){if(e&&(e.code==='not_granted'||e.code==='unavailable')){ctts=null;synth(t)}})}catch(e){synth(t)}}
   else synth(t);
@@ -308,13 +311,32 @@ function say(t){
 // A word with a recording is said in the grown-up's own voice; anything else uses the built-in voice.
 var vk='';
 function sayW(w,text){
+  seqN++;
   if(P.mute)return;
   var k=String(w).toLowerCase(),fb=function(){say(text||(w+'!'))};
   if(/\s/.test(k)||!window.Voice||!Voice.play(k,fb))fb();
   else{try{window.speechSynthesis.cancel()}catch(e){}try{ctts&&ctts.stop()}catch(e){}}
 }
-function again(){if(vk)sayW(vk,spoken);else say(spoken)}
-function ask(t,text){vk=/\s/.test(t)?'':t;target=t;spoken=text||('Find the word. '+t+'.');var hw=$('hw');hw.textContent=t;hw.style.fontSize=t.length>8?'17px':'';again()}
+// A sentence is said one word at a time in the grown-up's voice, so it is heard even where the
+// built-in voice is silent. A word with no recording falls back to the built-in voice for that word.
+var seqN=0;
+function saySent(t){
+  var ws=t.replace(/[.,!?]/g,'').split(/\s+/).filter(Boolean),V=window.Voice;
+  var keys=ws.map(function(w){return w.toLowerCase()});
+  if(!V||ws.length<2||!(keys.some(V.recorded)||keys.every(V.has))){say(t);return}
+  var id=++seqN,i=0;
+  if(P.mute)return;
+  try{window.speechSynthesis.cancel()}catch(e){}try{ctts&&ctts.stop()}catch(e){}
+  (function next(){
+    if(id!==seqN||P.mute||i>=ws.length)return;
+    var w=ws[i],k=keys[i++],done=false,go=function(){if(done||id!==seqN)return;done=true;T(next,70)};
+    if(V.play(k,go,go))return;
+    try{var s=window.speechSynthesis;if(!s){go();return}
+      var u=new SpeechSynthesisUtterance(w);u.rate=.8;u.onend=u.onerror=go;s.speak(u);T(go,2200)}catch(e){go()}
+  })();
+}
+function again(){if(vk)sayW(vk,spoken);else if(sent)saySent(sent);else say(spoken)}
+function ask(t,text){vk=/\s/.test(t)?'':t;sent=vk?'':t;target=t;spoken=text||('Find the word. '+t+'.');var hw=$('hw');hw.textContent=t;hw.style.fontSize=t.length>8?'17px':'';again()}
 $('hear').onclick=function(){if(spoken)again()};
 function sparkle(x,y,n,set){
   if(calm)return;
@@ -474,7 +496,7 @@ function bridge(){
         var key=w.toLowerCase()==='i'?'I':w.toLowerCase();if(WORDS.indexOf(key)>=0)hit(key,wrong===0);else{P.stars++;$('count').textContent='⭐ '+P.stars}
         at++;wrong=0;
         if(at===ws.length){
-          lock=true;P.sent++;save();hero.style.left=(W-side/2-hw)+'px';say(s+'.');
+          lock=true;P.sent++;save();hero.style.left=(W-side/2-hw)+'px';saySent(s);
           T(function(){goal.textContent='🏆';party()},1500);T(round,3600);
         }
       };
@@ -530,7 +552,10 @@ function speller(){
   function book(){
     var b=mk('div','book'),x=mk('button','bx','✖');x.onclick=function(){stage.removeChild(b)};b.appendChild(x);
     var g=mk('div','bgrid');b.appendChild(g);
-    for(var i=0;i<P.crit;i++){var c=mk('div','bc',monsterSVG(i)+'<b></b>');c.querySelector('b').textContent=critName(i);g.appendChild(c)}
+    for(var i=0;i<P.crit;i++)(function(nm){
+      var c=mk('button','bc tap',monsterSVG(i)+'<b></b>');c.querySelector('b').textContent=nm;
+      c.onclick=function(){fx(c,'pop');say(nm+'!')};g.appendChild(c);
+    })(critName(i));
     for(i=0;i<3;i++)g.appendChild(mk('div','bc',eggSVG(P.crit+i,0)+'<b>?</b>'));
     stage.appendChild(b);
   }
@@ -556,7 +581,10 @@ function speller(){
         lock=true;hit(word,clean);sayW(word);P.egg++;
         if(P.egg<3){save();nest.innerHTML=eggSVG(P.crit,P.egg);fx(nest,'wig');dots.children[P.egg-1].className='on';T(round,1500);return}
         P.egg=0;var id=P.crit;P.crit++;save();
-        T(function(){nest.innerHTML=monsterSVG(id);fx(nest,'pop');party();say('You hatched '+critName(id)+'!');bb.textContent='📖 '+P.crit},700);
+        T(function(){
+          var nm=critName(id);nest.innerHTML=monsterSVG(id)+'<b class="cname"></b>';nest.querySelector('b').textContent=nm;dots.style.visibility='hidden';
+          nest.style.cursor='pointer';nest.onclick=function(){fx(nest,'pop');say(nm+'!')};
+          fx(nest,'pop');party();T(function(){say(nm+'!')},500);bb.textContent='📖 '+P.crit},700);
         T(round,3600);
       };
       tl.appendChild(b);
