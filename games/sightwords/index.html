@@ -244,7 +244,7 @@ var SENT=['I can run','I see you','Look at me','We can play','Come and see','I l
 
 var $=function(id){return document.getElementById(id)};
 var stage=$('stage'),tabsEl=$('tabs');
-var cur=0,raf=0,timers=[],ac=null,ctts=null,target='',spoken='',S=1,land=false;
+var cur=0,raf=0,timers=[],ac=null,ctts=null,target='',spoken='',sent='',S=1,land=false;
 // size everything for this screen: bigger on tablets, a side rail of tabs when held sideways
 function fit(){var iw=window.innerWidth,ih=window.innerHeight;land=iw>ih*1.15;S=Math.max(1,Math.min(2.4,Math.min(iw,ih)/400));
   document.body.classList.toggle('land',land);document.body.style.setProperty('--s',S);document.body.style.setProperty('--t',Math.min(S,1.5))}
@@ -301,6 +301,7 @@ var snd={
 try{if(window.claude&&window.claude.use)window.claude.use('tts').then(function(t){ctts=t}).catch(function(){})}catch(e){}
 function synth(t){try{var s=window.speechSynthesis;if(!s)return;s.cancel();var u=new SpeechSynthesisUtterance(t);u.rate=.8;s.speak(u)}catch(e){}}
 function say(t){
+  seqN++;
   if(P.mute)return;
   if(ctts){try{ctts.speak(t,{rate:.85,language:'en'}).catch(function(e){if(e&&(e.code==='not_granted'||e.code==='unavailable')){ctts=null;synth(t)}})}catch(e){synth(t)}}
   else synth(t);
@@ -308,13 +309,32 @@ function say(t){
 // A word with a recording is said in the grown-up's own voice; anything else uses the built-in voice.
 var vk='';
 function sayW(w,text){
+  seqN++;
   if(P.mute)return;
   var k=String(w).toLowerCase(),fb=function(){say(text||(w+'!'))};
   if(/\s/.test(k)||!window.Voice||!Voice.play(k,fb))fb();
   else{try{window.speechSynthesis.cancel()}catch(e){}try{ctts&&ctts.stop()}catch(e){}}
 }
-function again(){if(vk)sayW(vk,spoken);else say(spoken)}
-function ask(t,text){vk=/\s/.test(t)?'':t;target=t;spoken=text||('Find the word. '+t+'.');var hw=$('hw');hw.textContent=t;hw.style.fontSize=t.length>8?'17px':'';again()}
+// A sentence is said one word at a time in the grown-up's voice, so it is heard even where the
+// built-in voice is silent. A word with no recording falls back to the built-in voice for that word.
+var seqN=0;
+function saySent(t){
+  var ws=t.replace(/[.,!?]/g,'').split(/\s+/).filter(Boolean),V=window.Voice;
+  var keys=ws.map(function(w){return w.toLowerCase()});
+  if(!V||ws.length<2||!(keys.some(V.recorded)||keys.every(V.has))){say(t);return}
+  var id=++seqN,i=0;
+  if(P.mute)return;
+  try{window.speechSynthesis.cancel()}catch(e){}try{ctts&&ctts.stop()}catch(e){}
+  (function next(){
+    if(id!==seqN||P.mute||i>=ws.length)return;
+    var w=ws[i],k=keys[i++],done=false,go=function(){if(done||id!==seqN)return;done=true;T(next,70)};
+    if(V.play(k,go,go))return;
+    try{var s=window.speechSynthesis;if(!s){go();return}
+      var u=new SpeechSynthesisUtterance(w);u.rate=.8;u.onend=u.onerror=go;s.speak(u);T(go,2200)}catch(e){go()}
+  })();
+}
+function again(){if(vk)sayW(vk,spoken);else if(sent)saySent(sent);else say(spoken)}
+function ask(t,text){vk=/\s/.test(t)?'':t;sent=vk?'':t;target=t;spoken=text||('Find the word. '+t+'.');var hw=$('hw');hw.textContent=t;hw.style.fontSize=t.length>8?'17px':'';again()}
 $('hear').onclick=function(){if(spoken)again()};
 function sparkle(x,y,n,set){
   if(calm)return;
@@ -474,7 +494,7 @@ function bridge(){
         var key=w.toLowerCase()==='i'?'I':w.toLowerCase();if(WORDS.indexOf(key)>=0)hit(key,wrong===0);else{P.stars++;$('count').textContent='⭐ '+P.stars}
         at++;wrong=0;
         if(at===ws.length){
-          lock=true;P.sent++;save();hero.style.left=(W-side/2-hw)+'px';say(s+'.');
+          lock=true;P.sent++;save();hero.style.left=(W-side/2-hw)+'px';saySent(s);
           T(function(){goal.textContent='🏆';party()},1500);T(round,3600);
         }
       };

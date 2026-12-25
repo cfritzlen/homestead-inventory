@@ -73,27 +73,32 @@
     try { return await loading[name]; } finally { delete loading[name]; }
   }
 
-  function playUrl(url) {
+  // onEnd (optional) is called once, when the recording finishes or cannot play.
+  function playUrl(url, onEnd) {
     if (!player) player = new Audio();
+    player.onended = player.onerror = null;
     player.pause();
+    var done = false, end = function () { if (!done) { done = true; if (onEnd) onEnd(); } };
+    player.onended = player.onerror = end;
     player.src = url;
     var p = player.play();
-    if (p && p.catch) p.catch(function () {});
+    if (p && p.catch) p.catch(function (e) { if (!e || e.name !== 'AbortError') end(); });
   }
 
   // Returns true when a recording exists and is being played (or fetched to play).
-  function play(name, onFail) {
+  // onEnd lets a caller say several words in a row.
+  function play(name, onFail, onEnd) {
     if (mine[name]) {
-      if (urls[name]) playUrl(urls[name]);
-      else load(name).then(playUrl).catch(function () { if (onFail) onFail(); });
+      if (urls[name]) playUrl(urls[name], onEnd);
+      else load(name).then(function (u) { playUrl(u, onEnd); }).catch(function () { if (onFail) onFail(); });
       return true;
     }
-    if (bundled[name]) { playUrl('audio/' + name + '.mp3'); return true; }
+    if (bundled[name]) { playUrl('audio/' + name + '.mp3', onEnd); return true; }
     return false;
   }
 
   function playBlob(blob) { playUrl(URL.createObjectURL(blob)); }
-  function stop() { if (player) player.pause(); }
+  function stop() { if (player) { player.onended = player.onerror = null; player.pause(); } }
 
   // ---- recording ----
   async function mic() {
